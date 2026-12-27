@@ -1,3 +1,4 @@
+import { teamHome } from "../collaboration/mode.ts";
 import { SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE } from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -65,6 +66,10 @@ const runServerCommand = Effect.fnUntraced(function* (
       cause:
         "Project paths cannot end in whitespace. Rename the folder or start T3 Code from another directory.",
     });
+  }
+  if (teamHome) {
+    const team = yield* Effect.promise(() => import("../collaboration/dispatch.ts"));
+    yield* team.start(config);
   }
   const run = Effect.raceFirst(
     DatabaseMaintenance.withReclaimOnExit(

@@ -1791,6 +1791,22 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
     }),
+    collaborationLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:collaboration:live",
+      tag: WS_METHODS.collaborationSubscribe,
+    }),
+    persistChatAttachments: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:assets:persist-chat-attachments",
+      tag: WS_METHODS.assetsPersistChatAttachments,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    collaborationCommand: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:collaboration:command",
+      tag: WS_METHODS.collaborationCommand,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
     homeWidgetsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:home-widgets:live",
       tag: WS_METHODS.homeWidgetsSubscribe,

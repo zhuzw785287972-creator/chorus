@@ -133,6 +133,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.workflowsSaveDefinition]: "workflows",
   [WS_METHODS.workflowsDeleteDefinition]: "workflows",
   [WS_METHODS.scheduledTasksSubscribe]: "scheduledTasks",
+  [WS_METHODS.collaborationSubscribe]: "collaboration",
+  [WS_METHODS.collaborationCommand]: "collaboration",
   [WS_METHODS.homeWidgetsSubscribe]: "homeWidgets",
   [WS_METHODS.homeWidgetsDelete]: "homeWidgets",
   [WS_METHODS.homeWidgetsApplyEdits]: "homeWidgets",

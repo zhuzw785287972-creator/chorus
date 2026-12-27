@@ -181,6 +181,14 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
       const exists = yield* fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false));
       if (exists) images.push({ uri: NodeURL.pathToFileURL(path).href, name: attachment.name });
     }
+    if (
+      input.operation === "generateCollaboration" &&
+      images.length !== (input.attachments?.length ?? 0)
+    )
+      return yield* new TextGenerationError({
+        operation: input.operation,
+        detail: "The selected model cannot receive all attached images.",
+      });
     yield* client.session.prompt({
       sessionID: session.id,
       text: input.prompt,
@@ -245,5 +253,6 @@ export const make = Effect.fn("OpenCode2TextGeneration.make")(function* () {
   return TextGenerationOperations.fromRunner(
     "OpenCode2TextGeneration",
     TextGenerationOperations.withoutInvestigation("OpenCode", run),
+    { supportsChatImages: true },
   );
 });

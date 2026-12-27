@@ -1,3 +1,4 @@
+import { generateCollaboration } from "@t3tools/provider-core/server/textGenerationOperations";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { ProviderSetupError, type ProviderInstallState } from "@t3tools/contracts/providerSetup";
@@ -391,6 +392,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       protect("generateThreadTitle", nativeGeneration.generateThreadTitle(value)),
     generateReviewGuide: (value) =>
       protect("generateReviewGuide", nativeGeneration.generateReviewGuide(value)),
+    generateCollaboration: (value) =>
+      protect("generateCollaboration", generateCollaboration(nativeGeneration, value)),
     generateTranscriptionPostProcessing: (value) =>
       protect(
         "generateTranscriptionPostProcessing",

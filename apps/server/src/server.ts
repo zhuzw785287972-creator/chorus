@@ -148,6 +148,7 @@ import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as Collaboration from "./collaboration/company.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -889,7 +890,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ),
 ).pipe(
-  Layer.provideMerge(layerOrchestrationApplication),
+  Layer.provideMerge(Collaboration.layer.pipe(Layer.provideMerge(layerOrchestrationApplication))),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
   Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
@@ -1179,6 +1180,19 @@ export const layerApplication = Layer.unwrap(
         yield* HttpServer.HttpServer;
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
         yield* startup.markHttpListening;
+      }),
+    );
+    const layerCollaborationRecovery = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+        const company = yield* Collaboration.Company;
+        yield* startup.awaitCommandReady.pipe(
+          Effect.andThen(company.recover),
+          Effect.catch((error) =>
+            Effect.logWarning("collaboration.recovery.failed", { reason: error._tag }),
+          ),
+          Effect.forkScoped,
+        );
       }),
     );
     const layerDesktopReadySignal = Layer.effectDiscard(
@@ -1508,6 +1522,7 @@ export const layerApplication = Layer.unwrap(
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,
+      layerCollaborationRecovery,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,

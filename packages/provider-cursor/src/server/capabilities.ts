@@ -99,3 +99,55 @@ export const CursorProviderCapabilities = {
     enforcement: "native",
   },
 } satisfies OrchestrationV2ProviderCapabilities;
+
+export const localCapabilities = {
+  ...CursorProviderCapabilities,
+  threads: {
+    ...CursorProviderCapabilities.threads,
+    canReadThreadSnapshot: false,
+    canRollbackThread: false,
+  },
+  turns: {
+    ...CursorProviderCapabilities.turns,
+    supportsNativeResume: false,
+    supportsActiveSteering: false,
+    activeSteeringInterruptsTools: false,
+    supportsSteeringByInterruptRestart: false,
+  },
+  streaming: {
+    streamsAssistantText: false,
+    streamsReasoning: false,
+    streamsToolOutput: false,
+    streamsPlanText: false,
+    emitsMessageCompleted: true,
+  },
+  tools: {
+    exposesToolItemIds: false,
+    emitsToolStarted: false,
+    emitsToolCompleted: false,
+    emitsToolOutput: false,
+    supportsMcpTools: false,
+    supportsDynamicToolCallbacks: false,
+    supportsBackgroundWait: false,
+  },
+  planning: {
+    emitsPlanUpdated: false,
+    emitsTodoList: false,
+    emitsProposedPlan: false,
+    supportsStructuredQuestions: false,
+    planDeltasHaveItemIds: false,
+  },
+  subagents: {
+    ...CursorProviderCapabilities.subagents,
+    supportsSubagents: false,
+    emitsSubagentLifecycle: false,
+    canWaitForSubagents: false,
+  },
+  context: { ...CursorProviderCapabilities.context, canGenerateSummaries: false },
+  checkpointing: {
+    ...CursorProviderCapabilities.checkpointing,
+    providerCanRollbackConversation: false,
+    providerRollbackReturnsSnapshot: false,
+    providerCanReadConversationSnapshot: false,
+  },
+} satisfies OrchestrationV2ProviderCapabilities;

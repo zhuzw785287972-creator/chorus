@@ -89,7 +89,8 @@ import * as CursorAgentSdk from "./CursorAgentSdk.ts";
 import { isCursorSdkError } from "./sdk.ts";
 export { cursorSdkModelSelection } from "./sdkModel.ts";
 
-import { CursorProviderCapabilities } from "./capabilities.ts";
+import { localGrokId } from "@t3tools/contracts/collaboration";
+import { CursorProviderCapabilities, localCapabilities } from "./capabilities.ts";
 export { CursorProviderCapabilities };
 
 const CURSOR_DRIVER_KIND = CursorAgentSdk.CURSOR_PROVIDER;
@@ -177,7 +178,8 @@ function providerSession(input: {
     status: "ready",
     cwd: input.cwd ?? process.cwd(),
     model: input.model,
-    capabilities: CursorProviderCapabilities,
+    capabilities:
+      input.providerInstanceId === localGrokId ? localCapabilities : CursorProviderCapabilities,
     createdAt: input.now,
     updatedAt: input.now,
     lastError: null,
@@ -1011,6 +1013,7 @@ interface ActiveCursorTurn {
   repeatStopped: boolean;
   readonly session: CursorAgentSdk.CursorAgentSdkSession;
   /** What Cursor billed for this run, summed over its turn-ended updates. */
+  reportedModel?: string;
   usage: CursorTurnUsage | undefined;
 }
 
@@ -1122,13 +1125,14 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const adapterOptions = options;
+  const local = options.instanceId === localGrokId;
   const apiKey = adapterOptions.environment.CURSOR_API_KEY?.trim() || undefined;
 
   return ProviderAdapter.ProviderAdapter.of({
     instanceId: adapterOptions.instanceId,
     driver: CursorAgentSdk.CURSOR_PROVIDER,
     getCapabilities: Effect.fn("CursorAdapter.getCapabilities")(function () {
-      return Effect.succeed(CursorProviderCapabilities);
+      return Effect.succeed(local ? localCapabilities : CursorProviderCapabilities);
     }),
     planSelectionTransition: Effect.fn("CursorAdapter.planSelectionTransition")(function () {
       return Effect.succeed(turnScopedSelectionTransition());
@@ -2753,6 +2757,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           status: input.status,
           startedAt: input.context.startedAt,
           completedAt: input.completedAt,
+          ...(input.context.reportedModel ? { model: input.context.reportedModel } : {}),
           ...(input.tokenUsage === undefined ? {} : { tokenUsage: input.tokenUsage }),
           ...(input.promptDropped === true ? { promptDropped: true as const } : {}),
           ...(input.completedAt === null || input.context.usage === undefined
@@ -3106,6 +3111,14 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           interrupted: string | undefined,
         ) {
           const rawText = turnInput.message.text;
+          if (local) {
+            if (turnInput.message.attachments.length)
+              return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: CursorAgentSdk.CURSOR_PROVIDER,
+                detail: "本机 Grok Build 暂不接收附件。",
+              });
+            return { message: rawText, prompt: rawText, runtimeInstructions: undefined };
+          }
           if (rawText.trim() === "/compress" && turnInput.message.attachments.length === 0) {
             return { message: "/compress", prompt: undefined, runtimeInstructions: undefined };
           }
@@ -3210,16 +3223,18 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               runtimePolicy: turnInput.runtimePolicy,
               reportLaunch: true,
             });
-            const mcpSession = yield* McpProviderSession.withCommandsOnFirstUse(
-              yield* mcpSessions.read(turnInput.threadId),
-              {
-                agent: "cursor",
-                cwd: turnInput.runtimePolicy.cwd ?? process.cwd(),
-                environment: {
-                  ...adapterOptions.environment,
-                },
-              },
-            );
+            const mcpSession = local
+              ? undefined
+              : yield* McpProviderSession.withCommandsOnFirstUse(
+                  yield* mcpSessions.read(turnInput.threadId),
+                  {
+                    agent: "cursor",
+                    cwd: turnInput.runtimePolicy.cwd ?? process.cwd(),
+                    environment: {
+                      ...adapterOptions.environment,
+                    },
+                  },
+                );
             const known = yield* Ref.get(told);
             // A conversation this process has not sent to was told on its first run.
             const delivered =
@@ -3299,7 +3314,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               // Every inline server goes only here, read again each turn: Cursor checks an agent's own
               // servers against team MCP policy on every run, even when a send replaces them.
               const turnMcpServers: Record<string, McpServerConfig> = {
-                ...(yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)),
+                ...(local ? {} : yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)),
                 ...mcpServers,
               };
               for (const name of blocked) delete turnMcpServers[name];
@@ -3497,6 +3512,10 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                     );
                   }
                   if (context !== null) {
+                    if (local) {
+                      if (result.model?.id) context.reportedModel = result.model.id;
+                      if (result.usage) context.usage = result.usage;
+                    }
                     const transportFailure = context.assistantReply.failure;
                     const status =
                       transportFailure === undefined ? terminalStatus(context, result) : "failed";

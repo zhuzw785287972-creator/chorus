@@ -1,3 +1,4 @@
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestLinkedThreadsResult } from "@t3tools/contracts/pullRequest";
 
@@ -14,7 +15,10 @@ export interface CommandPaletteLinkedThreads {
   readonly threads: PullRequestLinkedThreadsResult["threads"];
 }
 
+export type OpenAddedProject = (project: ScopedProjectRef) => Promise<boolean>;
+
 export interface CommandPaletteOpenDetail {
+  readonly onAddedProject?: OpenAddedProject;
   readonly open?: "add-project" | "new-thread-in";
   /** With add-project: the draft the new project is picked for. */
   readonly draftId?: DraftId | null;
@@ -31,6 +35,7 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   } else if (detail.open === "add-project") {
     dispatchCommandPalette({
       _tag: "OpenAddProject",
+      ...(detail.onAddedProject ? { onAddedProject: detail.onAddedProject } : {}),
       ...(detail.draftId ? { draftId: detail.draftId } : {}),
     });
   } else if (detail.query !== undefined) {

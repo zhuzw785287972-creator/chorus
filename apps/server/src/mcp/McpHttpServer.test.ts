@@ -1,3 +1,4 @@
+import * as CollaborationReader from "../collaboration/projectReader.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1871,10 +1872,10 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
     Effect.gen(function* () {
       const registryContext = yield* Layer.build(layerSessionRegistry);
       const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
-      const issueFor = (name: string) =>
+      const issueFor = (name: string, prefix = "thread-") =>
         registry
           .issue({
-            threadId: ThreadId.make(`thread-${name}`),
+            threadId: ThreadId.make(prefix + name),
             providerInstanceId: ProviderInstanceId.make("copilot"),
             capabilities: new Set(["orchestration", "device"]),
           })
@@ -1969,6 +1970,10 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
               disabled_secret: reads,
             }),
           ),
+          McpHttpServer.toolkitRegistration(
+            CollaborationReader.Reader,
+            CollaborationReader.layer,
+          ).pipe(Layer.provide(Sqlite.layerMemory)),
           McpHttpServer.layerDeviceToolkit,
           McpHttpServer.layerToolSearch,
         ),
@@ -2055,6 +2060,17 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const deferring = yield* session(deferringToken, "deferred");
       const proxying = yield* session(proxyToken, "deferred-proxy");
       const other = yield* session(otherToken);
+      const managed = yield* session(yield* issueFor("worker", "collab-"));
+      const limited = yield* session(yield* issueFor("worker", "collab-test-limited-"));
+      expect(yield* managed.listed).toEqual(["collaboration_files", "collaboration_read"]);
+      expect(yield* limited.listed).toEqual([]);
+      expect((yield* managed.call("schedule_task", {})).error).toBeDefined();
+      expect((yield* managed.call("tool_search", { query: "device" })).error).toBeDefined();
+      expect(
+        (yield* limited.call("collaboration_read", { file: "sample.txt" })).error,
+      ).toBeDefined();
+      expect((yield* other.call("collaboration_files", {})).error).toBeDefined();
+      expect((yield* managed.call("collaboration_files", {})).result?.isError).toBe(true);
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
       expect(yield* other.listed).toEqual([

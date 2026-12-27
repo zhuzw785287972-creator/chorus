@@ -1,3 +1,4 @@
+import type { CollaborationReply } from "@t3tools/contracts/collaboration";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { TextGenerationError } from "@t3tools/contracts/git";
@@ -122,6 +123,14 @@ export interface TranscriptionPostProcessingResult {
 }
 
 export interface ProviderTextGeneration {
+  readonly generateCollaboration?: (input: {
+    readonly prompt: string;
+    readonly cwd: string;
+    readonly modelSelection: ModelSelection;
+    readonly projectId: ProjectId;
+    readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  }) => Effect.Effect<typeof CollaborationReply.Type, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

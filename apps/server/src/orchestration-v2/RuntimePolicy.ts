@@ -1,3 +1,5 @@
+import { workThreadPrefix, supportsCollaboration } from "@t3tools/contracts/collaboration";
+import { teamHome } from "../collaboration/mode.ts";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { managedRuntimeModeCeilingMessage } from "@t3tools/contracts/managedPolicy";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -184,6 +186,25 @@ export const layerFromProjectStore: Layer.Layer<
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
         };
+        // The dedicated team server applies reviewed file replacements itself.
+        if (teamHome || input.thread.id.startsWith(workThreadPrefix)) {
+          if (
+            (teamHome && input.modelSelection.instanceId !== "codex") ||
+            !supportsCollaboration(instance?.driverKind, input.modelSelection.instanceId)
+          ) {
+            return yield* new RuntimePolicyResolveError({
+              projectId: input.thread.projectId,
+              providerInstanceId: input.modelSelection.instanceId,
+              cause: "This provider does not support read-only collaboration.",
+            });
+          }
+          return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+            ...policy,
+            runtimeMode: "approval-required",
+            approvalPolicy: "never",
+            sandboxPolicy: { type: "readOnly", networkAccess: false },
+          });
+        }
         if (input.includeWorkspace === false)
           return ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy);
         // The turn can still run in its own cwd, as a single-folder thread does.

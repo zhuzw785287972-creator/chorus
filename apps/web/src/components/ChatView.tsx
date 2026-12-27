@@ -1,3 +1,4 @@
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -538,6 +539,8 @@ type ChatViewProps =
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
       routeKind: "server";
+      /** A project group already supplies its own timeline and composer. */
+      panelOnly?: boolean;
       draftId?: never;
     }
   | {
@@ -634,6 +637,7 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const panelOnly = props.routeKind === "server" && props.panelOnly === true;
   const view = useOwnerWindow();
   // A thread pop-out draws the whole workspace in its own window. It is pinned to its thread:
   // only the main window's chat follows the app's route and takes app-wide actions.
@@ -2065,7 +2069,7 @@ export default function ChatView(props: ChatViewProps) {
   // Git's HEAD commit, or on its branch from a server that does not send the commit.
   const filesHead = gitStatusQuery.data?.headSha ?? gitStatusQuery.data?.refName ?? null;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const backgroundThread = use(BackgroundThreadContext);
+  const backgroundThread = use(BackgroundThreadContext) || panelOnly;
   const ownerDocument = view.document;
   const scriptKeybindings =
     environmentById.get(environmentId)?.serverConfig?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS;
@@ -2158,7 +2162,8 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar;
+  const managedWork = threadId.startsWith(workThreadPrefix);
+  const composerMounted = !showProviderSubagentBar && !managedWork;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -2184,6 +2189,7 @@ export default function ChatView(props: ChatViewProps) {
         );
   const showComposerContextStrip =
     !embedded &&
+    !managedWork &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
@@ -2637,7 +2643,7 @@ export default function ChatView(props: ChatViewProps) {
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
-    !embedded,
+    !embedded && !panelOnly,
     terminalUiState.terminalOpen,
     isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
   );
@@ -3501,7 +3507,7 @@ export default function ChatView(props: ChatViewProps) {
     copyActiveThreadReferenceStable,
   ]);
 
-  usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
+  usePasteToFocusComposer(embedded || panelOnly ? null : activeThreadId, composerRef);
   // A delegated task is a remote thread's subagent.
   const isSubagentThread =
     activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
@@ -4068,7 +4074,7 @@ export default function ChatView(props: ChatViewProps) {
   };
 
   if (!activeThread) {
-    return embedded ? null : <NoActiveThreadState />;
+    return embedded || panelOnly ? null : <NoActiveThreadState />;
   }
 
   const rightPanelContent = activeThreadRef ? (
@@ -4152,7 +4158,8 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      showTerminalControl={!panelOnly}
+      showThreadPanelControl={!panelOnly && !inlineRightPanelOwnsTitleBar}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
@@ -4184,15 +4191,8 @@ export default function ChatView(props: ChatViewProps) {
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
 
-  const content = (
-    <div
-      ref={setWorkspaceLayoutElement}
-      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
-    >
-      {embedded ? null : (
-        <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
-      )}
-      {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
+  const renderChatColumn = () => {
+    return (
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
@@ -4529,6 +4529,9 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
+                            {managedWork && (
+                              <div className="px-3 py-2 text-center text-xs text-muted-foreground">{gt`工作会话 · 请在群聊中指派或补充要求`}</div>
+                            )}
                             {!composerMounted ? null : (
                               <ChatComposer
                                 onPromptEdit={prepareWorktreeOnEdit}
@@ -4921,17 +4924,36 @@ export default function ChatView(props: ChatViewProps) {
             onAddTerminalContext={addTerminalContextToDraftStable}
           />
         )}
-        {activeThreadRef && !embedded ? (
-          <RightPanelTerminalReconciler threadRef={activeThreadRef} />
-        ) : null}
       </div>
+    );
+  };
+
+  const content = (
+    <div
+      ref={setWorkspaceLayoutElement}
+      className={
+        panelOnly
+          ? "contents"
+          : "relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+      }
+    >
+      {embedded ? null : (
+        <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
+      )}
+      {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
+      {panelOnly ? null : renderChatColumn()}
+      {activeThreadRef && !embedded ? (
+        <RightPanelTerminalReconciler threadRef={activeThreadRef} />
+      ) : null}
 
       {rightPanelPresent && activeThreadRef && !embedded ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
           threadRef={activeThreadRef}
           sheet={shouldUsePlanSidebarSheet}
-          workspaceLayoutElement={workspaceLayoutElement}
+          workspaceLayoutElement={
+            panelOnly ? (workspaceLayoutElement?.parentElement ?? null) : workspaceLayoutElement
+          }
           // `undefined` selects the hook's single app-wide key.
           widthStorageKey={
             settings.sharedPanelWidth ? undefined : `t3code:preview-panel-width:${activeThreadKey}`
@@ -5037,7 +5059,7 @@ export default function ChatView(props: ChatViewProps) {
       {embedded || backgroundThread || poppedOut ? null : (
         <ThreadHandoffFollower shell={activeThreadShell} />
       )}
-      <ThreadVisitWatermark threadRef={routeThreadRef} />
+      {!panelOnly && <ThreadVisitWatermark threadRef={routeThreadRef} />}
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
         onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}

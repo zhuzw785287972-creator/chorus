@@ -1,3 +1,4 @@
+import { CollaborationReply } from "@t3tools/contracts/collaboration";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -120,6 +121,21 @@ export const generatedThreadTitle = (raw: string) => {
     : Effect.succeed(title);
 };
 
+export function generateCollaboration(
+  service: ProviderTextGeneration,
+  input: Parameters<NonNullable<ProviderTextGeneration["generateCollaboration"]>>[0],
+) {
+  return (
+    service.generateCollaboration?.(input) ??
+    Effect.fail(
+      new TextGenerationError({
+        operation: "generateCollaboration",
+        detail: "This provider cannot generate structured chat replies.",
+      }),
+    )
+  );
+}
+
 export function fromRunner(
   name: string,
   runner: Runner,
@@ -127,6 +143,7 @@ export function fromRunner(
     readonly timesResponse?: boolean;
     /** The runner makes the model reply in `outputSchema`, so prompts need not ask for JSON. */
     readonly enforcesOutputSchema?: boolean;
+    readonly supportsChatImages?: boolean;
   },
 ): ProviderTextGeneration {
   const run: Runner = options?.timesResponse
@@ -248,6 +265,24 @@ export function fromRunner(
   });
 
   return {
+    generateCollaboration: (input) =>
+      input.attachments?.length && !options?.supportsChatImages
+        ? Effect.fail(
+            new TextGenerationError({
+              operation: "generateCollaboration",
+              detail: "This provider does not accept chat images.",
+            }),
+          )
+        : run({
+            ...input,
+            operation: "generateCollaboration",
+            prompt: options?.enforcesOutputSchema
+              ? input.prompt
+              : input.prompt +
+                '\nReturn only a JSON object with "reply" (string) and "invitations" (array of objects with string fields "name", "role", "soul", "question"). Use [] for no invitations.',
+            outputSchema: CollaborationReply,
+            responseTimeout: "3 minutes",
+          }),
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

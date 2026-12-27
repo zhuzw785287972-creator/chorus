@@ -23,6 +23,7 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "generateBranchName",
   "generateThreadTitle",
   "generateReviewGuide",
+  "generateCollaboration",
   "generateTranscriptionPostProcessing",
 ]);
 
@@ -203,6 +204,14 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
       fileSystem,
     });
 
+    if (
+      input.operation === "generateCollaboration" &&
+      fileParts.length !== (input.attachments?.length ?? 0)
+    )
+      return yield* new TextGenerationError({
+        operation: input.operation,
+        detail: "The selected model cannot receive all attached images.",
+      });
     const runAgainstServer = Effect.fn("runOpenCodeJson.runAgainstServer")(
       function* (
         server: Pick<
@@ -414,5 +423,6 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
   return TextGenerationOperations.fromRunner(
     "OpenCodeTextGeneration",
     TextGenerationOperations.withoutInvestigation("OpenCode", runOpenCodeJson),
+    { supportsChatImages: true },
   );
 });

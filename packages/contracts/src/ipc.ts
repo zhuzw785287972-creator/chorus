@@ -385,6 +385,23 @@ export const DesktopUpdateCheckResultSchema = Schema.Struct({
   state: DesktopUpdateStateSchema,
 });
 
+export const OrcaDirectorySchema = Schema.Struct({
+  profiles: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      role: Schema.String,
+      agent: Schema.String,
+      model: Schema.NullOr(Schema.String),
+      department: Schema.NullOr(Schema.String),
+      soul: Schema.String,
+      problem: Schema.NullOr(Schema.String),
+    }),
+  ),
+  error: Schema.NullOr(Schema.String),
+});
+export type OrcaDirectory = typeof OrcaDirectorySchema.Type;
+
 export const PRIMARY_LOCAL_ENVIRONMENT_ID = "primary";
 
 export interface DesktopEnvironmentBootstrap {
@@ -1255,6 +1272,7 @@ export interface DesktopBridge {
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
   /** Maps a Windows path to the one a local backend (`primary` or `wsl:…`) sees; null when it cannot. */
   toLocalBackendPath: (backendId: string, windowsPath: string) => Promise<string | null>;
+  previewOrcaDirectory?: () => Promise<OrcaDirectory>;
   pickProjectFavicon: (initialPath?: string) => Promise<string | null>;
   pickThemeFiles: () => Promise<readonly PickedThemeFile[] | null>;
   setTheme: (theme: DesktopTheme) => Promise<void>;

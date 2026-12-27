@@ -1,3 +1,4 @@
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -358,3 +359,9 @@ export const requireThreadScope = (scope: McpInvocationScope, operation: string)
   scope.thread === undefined
     ? Effect.fail(threadCallerRequired(operation))
     : Effect.succeed(scope as McpThreadInvocationScope);
+
+export const projectReaderOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const id = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext)?.thread?.threadId;
+  return !!id?.startsWith(workThreadPrefix) && !id.includes("-limited-");
+};

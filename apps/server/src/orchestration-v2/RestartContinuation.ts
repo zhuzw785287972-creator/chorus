@@ -1,3 +1,4 @@
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -137,6 +138,8 @@ export function restartContinuationRun(
   >,
   now: DateTime.Utc,
 ): OrchestrationV2Run | undefined {
+  // 群聊的中断由派工回执恢复，原生后台不能绕过本次资料范围再发一次。
+  if (projection.thread.id.startsWith(workThreadPrefix)) return undefined;
   const run = projection.runs.reduce<OrchestrationV2Run | undefined>(
     (latest, candidate) =>
       candidate.status !== "queued" &&

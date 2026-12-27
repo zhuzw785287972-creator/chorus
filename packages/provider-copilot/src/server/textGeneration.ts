@@ -42,6 +42,14 @@ export const makeCopilotTextGeneration = Effect.fn("makeCopilotTextGeneration")(
             ...(cause === undefined ? {} : { cause }),
           }),
       });
+      if (
+        operation === "generateCollaboration" &&
+        attachments.length !== (request.attachments?.length ?? 0)
+      )
+        return yield* new TextGenerationError({
+          operation: operation,
+          detail: "The selected model cannot receive all attached images.",
+        });
       const client = yield* sdk
         .open({ binaryPath: settings.binaryPath, environment, cwd: request.cwd })
         .pipe(
@@ -96,5 +104,6 @@ export const makeCopilotTextGeneration = Effect.fn("makeCopilotTextGeneration")(
   return TextGenerationOperations.fromRunner(
     "CopilotTextGeneration",
     TextGenerationOperations.withoutInvestigation("GitHub Copilot", run),
+    { supportsChatImages: true },
   );
 });

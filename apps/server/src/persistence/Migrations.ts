@@ -531,6 +531,20 @@ const migrationEntries = [
   ],
   [185, "FewerEventIndexWrites", () => import("./Migrations/185_FewerEventIndexWrites.ts")],
   [186, "ResumingMessageIndex", () => import("./Migrations/186_ResumingMessageIndex.ts")],
+  [187, "Collaboration", () => import("./Migrations/187_Collaboration.ts")],
+  [188, "CollaborationDirectory", () => import("./Migrations/188_CollaborationDirectory.ts")],
+  [
+    189,
+    "CollaborationModelSelection",
+    () => import("./Migrations/189_CollaborationModelSelection.ts"),
+  ],
+  [190, "CollaborationThreads", () => import("./Migrations/190_CollaborationThreads.ts")],
+  [191, "CollaborationAvatars", () => import("./Migrations/191_CollaborationAvatars.ts")],
+  [192, "CollaborationPlans", () => import("./Migrations/192_CollaborationPlans.ts")],
+  [193, "CollaborationUpdates", () => import("./Migrations/193_CollaborationUpdates.ts")],
+  [194, "CollaborationPeople", () => import("./Migrations/194_CollaborationPeople.ts")],
+  [195, "CollaborationEvidence", () => import("./Migrations/195_CollaborationEvidence.ts")],
+  [196, "CollaborationRecovery", () => import("./Migrations/196_CollaborationRecovery.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

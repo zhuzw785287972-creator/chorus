@@ -1,3 +1,4 @@
+import { ManagedThread, SteerRecipient, mayDispatch } from "../collaboration/managed.ts";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -9824,6 +9825,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           dispatchMode = { type: "queue_after_active" };
         }
       }
+    }
+    // 群聊补充必须送到指定运行。原运行已结束时拒绝自动新开一轮。
+    const recipient = yield* SteerRecipient;
+    if (
+      recipient &&
+      (dispatchMode.type !== "steer_active" || dispatchMode.targetRunId !== recipient)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "该运行已结束或不能即时接收补充。",
+      });
     }
     if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
       yield* ensureGoalCommandSupported(command, command, modelSelection.instanceId);
@@ -20560,6 +20573,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
+    const target = commandThreadId(command);
+    const source =
+      command.type === "thread.fork" || command.type === "thread.merge_back"
+        ? command.sourceThreadId
+        : undefined;
+    if (!mayDispatch(command.type, target, yield* ManagedThread, source)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "请在所属项目群聊中操作受管工作会话。",
+      });
+    }
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
     // outside the locks its commit takes, so a fork right after a turn starts from that turn.
     if (
