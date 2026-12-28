@@ -118,6 +118,8 @@ it.effect("protects collaboration rooms before removing any native threads", () 
     yield* seedProject(projectId);
     yield* sql`INSERT INTO collaboration_rooms(id, project_id, title)
       VALUES ('protected', ${projectId}, '讨论')`;
+    yield* sql`INSERT INTO collaboration_messages(room, author, name, body, at)
+      VALUES ('protected', 'user', '我', '需要保留的消息', '2026-01-01T00:00:00.000Z')`;
     const service = yield* ProjectService.make;
     const sink = yield* EventSink.EventSinkV2;
     yield* sink.write({ events: [nativeThreadCreated(projectId, threadId)] });
@@ -140,6 +142,35 @@ it.effect("protects collaboration rooms before removing any native threads", () 
       commandId: CommandId.make("command:remove-empty"),
     });
     assert.isTrue(Option.isNone(yield* service.getById(emptyId)));
+  }).pipe(Effect.provide(layerServices.pipe(Layer.provideMerge(layerDatabase)))),
+);
+
+it.effect("allows project removal only after its unused rooms move to the trash", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const projectId = ProjectId.make("project:discarded-drafts");
+    const commandId = CommandId.make("command:remove-drafts");
+    const service = yield* ProjectService.make;
+    yield* seedProject(projectId);
+    yield* sql`INSERT INTO collaboration_rooms(id, project_id, title, deleted)
+      VALUES ('first', ${projectId}, '新会话', 1), ('last', ${projectId}, '新会话', 0)`;
+    const remove = service.delete({ projectId, commandId, force: true });
+    const blocked = Effect.gen(function* () {
+      assert.equal((yield* Effect.flip(remove))._tag, "ProjectInvalidError");
+      assert.isTrue(Option.isSome(yield* service.getById(projectId)));
+    });
+    yield* blocked;
+    yield* sql`UPDATE collaboration_rooms SET archived=1 WHERE id='last'`;
+    yield* blocked;
+    yield* sql`UPDATE collaboration_rooms SET archived=0,deleted=1,custom_title=1 WHERE id='last'`;
+    yield* blocked;
+    yield* sql`UPDATE collaboration_rooms SET custom_title=0 WHERE id='last'`;
+    yield* sql`INSERT INTO collaboration_threads(room,person,thread_id)
+      VALUES ('last','supervisor','thread:protected-empty')`;
+    yield* blocked;
+    yield* sql`DELETE FROM collaboration_threads WHERE thread_id='thread:protected-empty'`;
+    yield* remove;
+    assert.isTrue(Option.isNone(yield* service.getById(projectId)));
   }).pipe(Effect.provide(layerServices.pipe(Layer.provideMerge(layerDatabase)))),
 );
 

@@ -10,9 +10,26 @@ export function roomView(room: Room): RoomView {
 }
 
 export function unusedRoom(room: Room, active: readonly string[], draft?: Draft) {
+  return !room.deleted && pristineRoom(room, active, draft);
+}
+
+export function projectRemovalBlock(
+  projectId: string,
+  { rooms, active }: Pick<CollaborationState, "rooms" | "active">,
+  drafts: Record<string, Draft>,
+) {
+  const blocked = rooms.find(
+    (r) =>
+      r.projectId === projectId &&
+      (!r.deleted || r.global || !pristineRoom(r, active, drafts[r.id])),
+  );
+  return blocked && roomView(blocked);
+}
+
+function pristineRoom(room: Room, active: readonly string[], draft?: Draft) {
   return (
     room.empty &&
-    roomView(room) === "live" &&
+    !room.archived &&
     !active.includes(room.id) &&
     (room.global || !room.worktreePath) &&
     !room.origin &&

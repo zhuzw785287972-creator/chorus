@@ -18,6 +18,14 @@ type Row = Omit<Room, Flag | "model" | "approvals"> &
 const decodeApprovals = Schema.decodeEffect(Schema.fromJsonString(PendingApprovals));
 const fail = (message: string) => new CollaborationError({ message });
 
+// 列表已关联最后一条消息，项目移除则单独检查消息，两处共用其余空会话条件。
+export const emptyRoomState = (sql: SqlClient.SqlClient) =>
+  sql`r.custom_title=0 AND r.workspace_version=0 AND r.model IS NULL
+    AND NOT EXISTS (SELECT 1 FROM collaboration_threads t WHERE t.room=r.id)
+    AND NOT EXISTS (SELECT 1 FROM collaboration_members b WHERE b.room=r.id AND b.person<>r.manager)
+    AND NOT EXISTS (SELECT 1 FROM collaboration_executions x WHERE x.room=r.id)
+    AND NOT EXISTS (SELECT 1 FROM collaboration_wakes w WHERE w.room=r.id AND w.failure IS NULL)`;
+
 export const makeRoomOrganization = Effect.fn("RoomOrganization.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const list = Effect.fn("RoomOrganization.list")(function* (ids?: readonly string[]) {
@@ -44,11 +52,7 @@ export const makeRoomOrganization = Effect.fn("RoomOrganization.make")(function*
         g.id AS origin,m.at AS "lastAt",coalesce(m.seq,0) AS "lastSeq",coalesce(c.n,0) AS pending,c.summaries,
         (r.read_seq<0 OR (m.seq>r.read_seq AND m.author<>'user')) AS unread,
         (r.done_seq=coalesce(m.seq,0)) AS done,
-        (m.seq IS NULL AND r.custom_title=0 AND r.workspace_version=0 AND r.model IS NULL
-          AND NOT EXISTS (SELECT 1 FROM collaboration_threads t WHERE t.room=r.id)
-          AND NOT EXISTS (SELECT 1 FROM collaboration_members b WHERE b.room=r.id AND b.person<>r.manager)
-          AND NOT EXISTS (SELECT 1 FROM collaboration_executions x WHERE x.room=r.id)
-          AND NOT EXISTS (SELECT 1 FROM collaboration_wakes w WHERE w.room=r.id AND w.failure IS NULL)) AS empty
+        (m.seq IS NULL AND ${emptyRoomState(sql)}) AS empty
       FROM collaboration_rooms r
       JOIN projection_projects p ON p.project_id=r.project_id AND p.deleted_at IS NULL
       LEFT JOIN collaboration_rooms g ON g.id=r.origin AND g.deleted=0

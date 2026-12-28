@@ -4,7 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { RoomList } from "./RoomList";
-import { roomSections, unusedRoom, type Room } from "./roomSections";
+import { projectRemovalBlock, roomSections, unusedRoom, type Room } from "./roomSections";
 
 const base: Room = {
   id: "one",
@@ -163,6 +163,32 @@ it("preserves activity order within each section and only reuses pristine drafts
   expect(unusedRoom(empty, [], { text: "", files: [new File(["x"], "pending.png")] })).toBe(false);
   expect(unusedRoom(empty, ["one"])).toBe(false);
   expect(unusedRoom({ ...empty, worktreePath: "/other" }, [])).toBe(false);
+});
+
+it("skips only discarded, unused rooms when checking a project for removal", () => {
+  const room = {
+    ...base,
+    global: false,
+    worktreePath: null,
+    lastSeq: 0,
+    empty: true,
+    deleted: true,
+  };
+  const check = (other: Partial<Room>, draft = "") =>
+    projectRemovalBlock(
+      room.projectId,
+      {
+        rooms: [{ ...base, projectId: "elsewhere" }, room, { ...room, id: "last", ...other }],
+        active: [],
+      },
+      { last: { text: draft, files: [] } },
+    );
+  expect(check({})).toBeUndefined();
+  expect(check({ deleted: false })).toBe("live");
+  expect(check({ deleted: false, archived: true })).toBe("archive");
+  expect(check({ empty: false })).toBe("trash");
+  expect(check({ worktreePath: "/checkout" })).toBe("trash");
+  expect(check({}, "未发送")).toBe("trash");
 });
 
 it("keeps a group together while working and respects snooze and settle over pins", () => {

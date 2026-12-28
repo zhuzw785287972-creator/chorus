@@ -36,7 +36,11 @@ function sidebar(projects: EnvironmentProject[]) {
   return (
     <ProjectList projects={projects}>
       {(p) => (
-        <ProjectActions key={p.id} project={p} hasRooms={p.title === "beta"}>
+        <ProjectActions
+          key={p.id}
+          project={p}
+          removalBlock={() => (p.title === "beta" ? "live" : undefined)}
+        >
           <button type="button">{p.title}</button>
         </ProjectActions>
       )}

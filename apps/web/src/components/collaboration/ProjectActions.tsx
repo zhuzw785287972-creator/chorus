@@ -26,6 +26,7 @@ import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 import { Modal } from "./Directory";
 import { projectSections } from "./ProjectActions.logic";
+import type { RoomView } from "./roomSections";
 
 const ProjectDrag = createContext<ProjectDragActions | null>(null);
 
@@ -76,11 +77,11 @@ export function ProjectList({
 
 export function ProjectActions({
   project,
-  hasRooms,
+  removalBlock,
   children,
 }: {
   project: SidebarProjectSnapshot;
-  hasRooms: boolean;
+  removalBlock: () => RoomView | undefined;
   children: ReactNode;
 }) {
   const gt = useGT();
@@ -116,6 +117,12 @@ export function ProjectActions({
       event.type === "click"
         ? { x: bounds.left, y: bounds.bottom }
         : { x: event.clientX, y: event.clientY };
+    const blocked = removalBlock();
+    const removalLabels = {
+      live: gt`移除项目（仍有对话，请归档）`,
+      archive: gt`移除项目（有归档会话）`,
+      trash: gt`移除项目（回收站有保留内容）`,
+    };
     const items: ContextMenuItem[] = [
       { id: "rename", label: gt`重命名项目`, icon: "pencil", disabled: !operate },
       { id: "copy", label: gt`复制项目路径`, icon: "copy" },
@@ -143,10 +150,10 @@ export function ProjectActions({
       },
       {
         id: "remove",
-        label: hasRooms ? gt`移除项目（仍有对话，请归档）` : gt`移除项目`,
+        label: blocked ? removalLabels[blocked] : gt`移除项目`,
         destructive: true,
         icon: "trash-2",
-        disabled: !operate || hasRooms,
+        disabled: !operate || !!blocked,
         separatorBefore: true,
       },
     ];
@@ -174,7 +181,8 @@ export function ProjectActions({
           );
         return;
       case "remove":
-        if (operate && !hasRooms) await removeProject(memberProjects, project, memberProjects);
+        if (operate && !removalBlock())
+          await removeProject(memberProjects, project, memberProjects);
         return;
       default: {
         const editor = effectiveEditors.find((id) => action === `open:${id}`);

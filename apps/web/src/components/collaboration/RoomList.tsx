@@ -42,7 +42,13 @@ import {
 import { ProjectActions, ProjectList } from "./ProjectActions";
 import { useRoomActions } from "./RoomListActions";
 import { Branch, ProjectLabel, type useCompany, useGroupKeybindings } from "./Workspace";
-import { roomSections, roomView, type Room, type RoomView } from "./roomSections";
+import {
+  projectRemovalBlock,
+  roomSections,
+  roomView,
+  type Room,
+  type RoomView,
+} from "./roomSections";
 import s from "./workspace.module.css";
 
 type Workspace = ReturnType<typeof useCompany>;
@@ -92,9 +98,13 @@ export function RoomList({ state }: { state: RoomListState }) {
   const now = useSnoozeWakeClock(data.rooms);
   const { showMenu, clean, dialog, apply } = useRoomActions(state, setSelection);
   const active = new Set(connected ? data.active : []);
-  const rooms = data.rooms.filter((r) => roomView(r) === view);
+  // 项目移除事件来自原生项目订阅，协作订阅要等下次对话变化才刷新。
+  const projectIds = new Set<string>(projects.map((p) => p.id));
+  const trashRooms = data.rooms.filter(
+    (r) => r.deleted && (r.global || projectIds.has(r.projectId)),
+  );
+  const rooms = view === "trash" ? trashRooms : data.rooms.filter((r) => roomView(r) === view);
   const byProject = Map.groupBy(rooms, (r) => (r.global ? "" : r.projectId));
-  const projectIds = new Set(data.rooms.map((r) => r.projectId));
   const selected = rooms.filter((r) => selection?.includes(r.id));
   const toggle = (key: string) =>
     setCollapsed((old) => (old.includes(key) ? old.filter((id) => id !== key) : [...old, key]));
@@ -105,7 +115,7 @@ export function RoomList({ state }: { state: RoomListState }) {
   const trash = view === "trash";
   const live = view === "live";
   const archiveCount = data.rooms.filter((r) => roomView(r) === "archive").length;
-  const trashCount = data.rooms.filter((r) => r.deleted).length;
+  const trashCount = trashRooms.length;
   const renderRoom = (r: Room, p?: EnvironmentProject) => {
     const checked = selection?.includes(r.id);
     const title = r.title;
@@ -472,7 +482,12 @@ export function RoomList({ state }: { state: RoomListState }) {
                   return (
                     <div className={s.pgroup} key={p.id}>
                       <div className={s.row + " " + s.projectTitle}>
-                        <ProjectActions project={p} hasRooms={projectIds.has(p.id)}>
+                        <ProjectActions
+                          project={p}
+                          removalBlock={() =>
+                            projectRemovalBlock(p.id, data, state.draftRef.current)
+                          }
+                        >
                           <button
                             aria-expanded={!folded}
                             className={s.plain + " " + s.project + " " + s.fill}
