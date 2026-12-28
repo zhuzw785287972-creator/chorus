@@ -28,7 +28,7 @@ const data: CollaborationState = {
     {
       id: supervisorId,
       name: "小和",
-      role: "主管",
+      role: "业务分析",
       lead: true,
       soul: "助理的规则",
       model: createModelSelection(ProviderInstanceId.make("codex"), "test"),
@@ -62,7 +62,14 @@ const button = (name: string) => page.getByRole("button", { name, exact: true })
 it("filters tags and assigns multiple tags through the native select", async () => {
   const send = vi.fn(async () => true);
   await using _screen = await render(directory("directory", send));
-  await expect.element(page.getByText("主助理", { exact: true })).toBeVisible();
+  const search = page.getByRole("searchbox");
+  await search.fill("助理");
+  await expect.element(button("编辑 小和")).toBeVisible();
+  await expect.element(page.getByText("助理 · 业务分析", { exact: true })).toBeVisible();
+  await expect.element(button("编辑 工程师")).not.toBeInTheDocument();
+  await search.fill("");
+  await expect.element(button("新增助理")).not.toBeInTheDocument();
+  await expect.element(button("新增 Agent")).toBeVisible();
   await page.getByRole("button", { name: /^未打标签/ }).click();
   await expect.element(button("编辑 工程师")).not.toBeInTheDocument();
   await expect.element(button("编辑 小和")).toBeVisible();
@@ -97,11 +104,12 @@ it("clears the last tag and keeps the Agent", async () => {
   });
 });
 
-it("sends only the selected assistant and grant flag when authorizing", async () => {
+it("authorizes the only assistant without a selector", async () => {
   const send = vi.fn(async () => true);
   await using _screen = await render(directory("company", send));
   await expect.element(page.getByText("调度授权")).toBeVisible();
   await expect.element(page.getByText("原有名称")).not.toBeInTheDocument();
+  await expect.element(page.getByText("授权对象")).not.toBeInTheDocument();
   await page.getByRole("checkbox").click();
   await button("保存").click();
   expect(send).toHaveBeenCalledExactlyOnceWith({

@@ -50,7 +50,8 @@ describe("runMigrations", () => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 197 });
-      yield* sql`UPDATE collaboration_profiles SET soul='owner rules' WHERE id='supervisor'`;
+      yield* sql`UPDATE collaboration_company SET name='Chorus' WHERE id=1`;
+      yield* sql`UPDATE collaboration_profiles SET role='主管',soul='owner rules' WHERE id='supervisor'`;
       yield* sql`INSERT INTO collaboration_rooms (id,project_id,title,branch,workspace_version)
         VALUES ('room','project','Test','feature/test',7)`;
       yield* sql`INSERT INTO collaboration_messages(seq,room,author,name,body,at)
@@ -58,8 +59,8 @@ describe("runMigrations", () => {
       const before = yield* history;
       assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(197));
       assert.deepStrictEqual((yield* history).slice(0, 197), before);
-      assert.deepStrictEqual(yield* sql`SELECT soul FROM collaboration_profiles`, [
-        { soul: "owner rules" },
+      assert.deepStrictEqual(yield* sql`SELECT role,soul FROM collaboration_profiles`, [
+        { role: "主管", soul: "owner rules" },
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT branch,workspace_version,is_global,deleted,archived,read_seq FROM collaboration_rooms`,

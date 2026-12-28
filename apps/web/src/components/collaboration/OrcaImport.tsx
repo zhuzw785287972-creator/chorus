@@ -85,7 +85,7 @@ export function OrcaImport({
     const note =
       issue ??
       (supervisor
-        ? gt`仅更新主助理 SOUL`
+        ? gt`仅更新助理 SOUL`
         : model === undefined
           ? !row.model
             ? gt`原档案未选模型`
@@ -173,7 +173,7 @@ export function OrcaImport({
                 <span className="flex items-baseline justify-between gap-1">
                   <span className="truncate font-medium">{x.row.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {x.supervisor ? gt`主助理` : (x.row.department ?? gt`未打标签`)}
+                    {x.supervisor ? gt`助理` : (x.row.department ?? gt`未打标签`)}
                   </span>
                 </span>
                 <span
@@ -193,7 +193,7 @@ export function OrcaImport({
             <strong>{row.name}</strong>
             <span className={s.sm}>
               {!supervisor && row.name !== row.role ? row.role + " · " : ""}
-              {supervisor ? gt`主助理` : (row.department ?? gt`未打标签`)}
+              {supervisor ? gt`助理` : (row.department ?? gt`未打标签`)}
             </span>
           </div>
           <div className="grid gap-1.5 text-xs text-muted-foreground">
@@ -205,9 +205,9 @@ export function OrcaImport({
             ) : supervisor ? (
               <>
                 <div>
-                  {gt`保留现有主助理`}　{agentName(manager.model!)} · {modelName(manager.model!)}
+                  {gt`保留现有助理`}　{agentName(manager.model!)} · {modelName(manager.model!)}
                 </div>
-                <span className="text-warning-foreground">{gt`勾选主助理将替换现有 SOUL。原版本可在历史中恢复，不会新增主助理。`}</span>
+                <span className="text-warning-foreground">{gt`勾选助理将替换现有 SOUL。原版本可在历史中恢复，不会新增助理。`}</span>
                 <details>
                   <summary className="cursor-pointer">{gt`对照当前 SOUL`}</summary>
                   <div className="max-h-36 overflow-auto py-2 whitespace-pre-wrap select-text">
@@ -248,7 +248,7 @@ export function OrcaImport({
       <div className={s.foot}>
         <span data-left="" className="self-center text-xs text-muted-foreground">
           {gt`新增 ${{ people: staff.length }} 个 Agent、${{ dept: departments.size }} 个标签`}
-          {lead ? " · " + gt`替换主助理 SOUL` : ""}
+          {lead ? " · " + gt`替换助理 SOUL` : ""}
         </span>
         <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>{gt`取消`}</Button>
         <Button

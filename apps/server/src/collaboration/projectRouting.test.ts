@@ -135,7 +135,7 @@ const options = {
   local: true,
   brief: new Set<string>(),
   enabled: true,
-  manager: { id: "supervisor", name: "知夏", role: "主助理", model: null, soul: "按需邀请" },
+  manager: { id: "supervisor", name: "知夏", role: "助理", model: null, soul: "按需邀请" },
   roster: [],
   rules: [],
   scopes: [],

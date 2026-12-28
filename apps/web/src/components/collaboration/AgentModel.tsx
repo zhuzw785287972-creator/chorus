@@ -134,8 +134,8 @@ export function ResetModel({ reset, disabled = false }: { reset: () => void; dis
       size="icon-xs"
       variant="ghost-muted"
       disabled={disabled}
-      aria-label={gt`跟随主助理默认设置`}
-      title={gt`跟随主助理默认设置`}
+      aria-label={gt`跟随助理默认设置`}
+      title={gt`跟随助理默认设置`}
       onClick={reset}
     >
       <RotateCcw />

@@ -275,12 +275,12 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
   const current = data.rooms.find((r) => r.id === data.room);
   const [enabled, setEnabled] = useState(data.enabled);
   const [memberScope, setMemberScope] = useState<Scope | null>(null);
-  const [leadId, setLeadId] = useState(current?.manager ?? supervisorId);
   const [busy, setBusy] = useState(false);
   const avatarInput = useRef<HTMLInputElement>(null);
   const [avatarError, setAvatarError] = useState("");
   const manager =
-    data.profiles.find((p) => p.id === leadId) ?? data.profiles.find((p) => p.id === supervisorId)!;
+    data.profiles.find((p) => p.id === current?.manager) ??
+    data.profiles.find((p) => p.id === supervisorId)!;
   const change = (v: View) => {
     clear();
     setAvatarError("");
@@ -329,43 +329,12 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
           </>
         }
       >
-        {data.permissions.length > 1 && (
-          <div className={s.formField}>
-            <label className={s.field} htmlFor="grantManager">{gt`授权对象`}</label>
-            <Select
-              value={manager.id}
-              onValueChange={(id) => {
-                if (id) {
-                  setLeadId(id);
-                  setEnabled(data.permissions.find((x) => x.manager === id)?.enabled ?? false);
-                }
-              }}
-            >
-              <SelectTrigger id="grantManager" className="w-full">
-                <SelectValue>{manager.name}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup
-                alignItemWithTrigger={false}
-                className="w-[calc(var(--anchor-width)-2px)] wrap-anywhere"
-              >
-                {data.profiles
-                  .filter((p) => p.lead)
-                  .map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-              </SelectPopup>
-            </Select>
-          </div>
-        )}
         <div className={s.row}>
           <Avatar person={manager} />
           <div>
             <strong>{manager.name}</strong>
             <div className={s.sm}>
-              {manager.id === supervisorId ? gt`主助理` : gt`助理`} · {agentName(manager.model!)} ·{" "}
-              {modelName(manager.model!)}
+              {gt`助理`} · {agentName(manager.model!)} · {modelName(manager.model!)}
             </div>
           </div>
         </div>
@@ -559,9 +528,9 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       </Modal>
     );
   }
-  const roleName = (p: Profile) =>
-    p.lead && p.role === "主管" ? (p.id === supervisorId ? gt`主助理` : gt`助理`) : p.role;
   if (view === "directory") {
+    const roleName = (p: Profile) =>
+      p.lead && p.role !== "助理" ? gt`助理 · ${{ role: p.role }}` : p.role;
     const match = (p: Profile) =>
       filter === null || (filter ? tagsOf(p).includes(filter) : !tagsOf(p).length);
     const rows = data.profiles.filter(
@@ -661,25 +630,6 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                   </Button>
                 )}
               </div>
-              {filter === null && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    edit({
-                      id: randomUUID(),
-                      lead: true,
-                      name: "",
-                      role: gt`助理`,
-                      model: manager.model,
-                      soul: manager.soul,
-                    })
-                  }
-                >
-                  <Plus />
-                  {gt`新增助理`}
-                </Button>
-              )}
               <Button
                 size="sm"
                 onClick={() =>
@@ -918,17 +868,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
   return (
     <Modal
       key={p.id}
-      title={
-        p.id === supervisorId
-          ? gt`主助理设置`
-          : lead
-            ? existing
-              ? gt`助理设置`
-              : gt`新增助理`
-            : existing
-              ? gt`编辑 Agent`
-              : gt`新增 Agent`
-      }
+      title={lead ? gt`助理设置` : existing ? gt`编辑 Agent` : gt`新增 Agent`}
       close={close}
       error={error}
       foot={
@@ -959,7 +899,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
               )
             }
           >
-            {existing ? gt`保存设置` : lead ? gt`添加助理` : gt`添加 Agent`}
+            {existing ? gt`保存设置` : gt`添加 Agent`}
           </Button>
         </>
       }
@@ -1040,8 +980,8 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
         <div>
           <label htmlFor="jobTitle" className={s.field}>{gt`岗位`}</label>
           <RoleInput
-            suggestions={data.profiles.map(roleName)}
-            value={roleName(p)}
+            suggestions={data.profiles.filter((x) => !x.lead).map((x) => x.role)}
+            value={p.role}
             onChange={(role) => setPerson({ ...p, role })}
           />
         </div>
@@ -1132,7 +1072,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       </div>
       <div className={s.sm}>
         {lead
-          ? gt`这里设置助理的默认 Agent 和模型。对话里可单独切换模型。`
+          ? gt`修改岗位不会改变助理身份和调度授权。对话里可单独切换模型。`
           : gt`你改过的段落自动保护。直接 @ Agent 使用日常模型，助理指派时使用工作模型。修改只影响新工作，已打开的会话保留。`}
       </div>
     </Modal>

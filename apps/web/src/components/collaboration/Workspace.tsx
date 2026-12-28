@@ -131,15 +131,7 @@ export function useGroupMemory() {
   return use(Memory)!;
 }
 export type { Draft };
-type Panel =
-  | "members"
-  | "chooseManager"
-  | "company"
-  | "owner"
-  | "directory"
-  | "project"
-  | "search"
-  | Profile;
+type Panel = "members" | "company" | "owner" | "directory" | "project" | "search" | Profile;
 export function Branch({
   project,
   room,
@@ -242,7 +234,6 @@ function useCompanyState(enabled: boolean) {
     });
   };
   const command = useAtomCommand(serverEnvironment.collaborationCommand);
-  const [newProject, setNewProject] = useState("");
   const [panel, setPanel] = useState<Panel | null>(null);
   const draftRef = useRef<Record<string, Draft>>({});
   const currentLink = useRef<{
@@ -312,36 +303,28 @@ function useCompanyState(enabled: boolean) {
         room: id,
         projectId: result.value.id,
         global: true,
-        manager: supervisorId,
       })
     )
       return id;
   };
-  const create = async (projectId: string, manager?: string) => {
-    if (!manager && data && data.permissions.length > 1) {
-      setNewProject(projectId);
-      open("chooseManager");
-      return;
-    }
-    const assistant = manager ?? supervisorId;
+  const create = async (projectId: string) => {
     const existing = data?.rooms.find(
       (r) =>
         !r.global &&
         r.projectId === projectId &&
-        r.manager === assistant &&
+        r.manager === supervisorId &&
         unusedRoom(r, data.active, draftRef.current[r.id]),
     );
-    const key = JSON.stringify([projectId, assistant]);
-    if (creating.current.has(key)) return;
-    creating.current.add(key);
+    if (creating.current.has(projectId)) return;
+    creating.current.add(projectId);
     try {
       const id = existing?.id ?? randomUUID();
-      if (existing || (await send({ kind: "create", room: id, projectId, manager: assistant }))) {
+      if (existing || (await send({ kind: "create", room: id, projectId }))) {
         setCollapsed((old) => old.filter((p) => p !== projectId));
         selectRoom(id);
       }
     } finally {
-      creating.current.delete(key);
+      creating.current.delete(projectId);
     }
   };
 
@@ -421,7 +404,6 @@ function useCompanyState(enabled: boolean) {
     open,
     panel,
     selectRoom,
-    newProject,
     send,
     createGlobal,
     create,
@@ -485,7 +467,7 @@ function CompanySetup() {
           <div className="mb-8 text-center">
             <img alt="" src={chorusIcon} className="mx-auto mb-4 size-24" />
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-            <p className="mt-2 text-sm text-muted-foreground">{gt`给主助理起个名字，之后可以随时修改。`}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{gt`给助理起个名字，之后可以随时修改。`}</p>
           </div>
           <form
             className="flex flex-col gap-5"
@@ -500,7 +482,7 @@ function CompanySetup() {
             onChange={() => setFailure("")}
           >
             <div className="grid gap-2.5">
-              <Label htmlFor="setup-supervisor">{gt`主助理名称`}</Label>
+              <Label htmlFor="setup-supervisor">{gt`助理名称`}</Label>
               <Input
                 id="setup-supervisor"
                 autoFocus
@@ -530,7 +512,7 @@ function CompanySetup() {
             {(invalid || failure || !connected) && (
               <p role="alert" id="setup-error" className="text-sm text-destructive-foreground">
                 {invalid
-                  ? gt`主助理名称不能是「我」，也不能包含 @。`
+                  ? gt`助理名称不能是「我」，也不能包含 @。`
                   : failure || gt`正在重新连接，请稍候。`}
               </p>
             )}
@@ -547,35 +529,8 @@ function CompanySetup() {
 
 function CompanyDialog() {
   const gt = useGT();
-  const { data, panel, newProject, create, projects, send, failure, setFailure, open } =
-    useCompany();
+  const { data, panel, send, failure, setFailure, open } = useCompany();
   if (!data || !panel || panel === "project") return null;
-  if (panel === "chooseManager")
-    return (
-      <Modal title={gt`选择会话助理`} close={() => open(null)} error={failure}>
-        <div className={s.sm}>
-          {projects.find((p) => p.id === newProject)?.title} · {gt`新会话只有你和选中的助理`}
-        </div>
-        {data.profiles
-          .filter((p) => p.lead)
-          .map((p) => (
-            <Button
-              variant="ghost"
-              key={p.id}
-              className="w-full justify-start"
-              onClick={() => void create(newProject, p.id)}
-            >
-              <Avatar person={p} />
-              <span className="truncate">{p.name}</span>
-              <small className="ml-auto text-muted-foreground">
-                {data.permissions.find((x) => x.manager === p.id)?.enabled
-                  ? gt`已授权`
-                  : gt`未授权`}
-              </small>
-            </Button>
-          ))}
-      </Modal>
-    );
   if (panel !== "search")
     return (
       <Directory
@@ -711,7 +666,7 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
           onClick={() => open(manager)}
         >
           <Bot />
-          {gt`主助理设置`}
+          {gt`助理设置`}
         </Button>
         <Button
           variant="ghost-muted"

@@ -393,6 +393,7 @@ export const makeCompany = Effect.fn("Company.make")(function* (
     folder: string | null = null,
     origin: Room | null = null,
   ) {
+    if (manager !== supervisorId) return yield* fail("新会话只能由当前助理负责。");
     yield* sql`INSERT INTO collaboration_rooms(id,project_id,title,manager,is_global,worktree_path,origin,model)
       VALUES(${id},${projectId},${title},${manager},${Number(folder !== null)},${folder},${origin?.id ?? null},${yield* encodeModel(origin?.model ?? null)})`;
     yield* sql`INSERT INTO collaboration_members(room,person) VALUES(${id},${manager})`;
@@ -1480,16 +1481,15 @@ export const makeCompany = Effect.fn("Company.make")(function* (
         yield* checkName(supervisorId, input.supervisor);
         if (input.model) yield* validate(input.model);
         const [renamed] = yield* sql`UPDATE collaboration_profiles SET name=${input.supervisor},
-          role=CASE WHEN role='主管' THEN '主助理' ELSE role END,
           model=coalesce(${yield* encodeModel(input.model ?? null)},model)
           WHERE id=${supervisorId} AND lead=1 RETURNING id`;
-        if (!renamed) return yield* fail("未找到主助理。");
+        if (!renamed) return yield* fail("未找到助理。");
         return;
       }
       if (input.kind === "importDirectory") {
         if (!input.employees.length && !input.supervisor)
           return yield* fail("请选择要导入的 Agent。");
-        // 整批复用用户编辑入口的校验。部门只做分类，默认主管只能显式更新 SOUL。
+        // 整批复用用户编辑入口的校验。部门只做分类，助理只能显式更新 SOUL。
         for (const employee of input.employees) {
           const dept = employee.department;
           if (dept) {
@@ -1535,7 +1535,7 @@ export const makeCompany = Effect.fn("Company.make")(function* (
         return;
       }
       if (input.kind === "remove") {
-        if (input.id === supervisorId) return yield* fail("不能删除主助理。");
+        if (input.id === supervisorId) return yield* fail("不能删除助理。");
         const related = yield* sql<{
           room: string;
         }>`SELECT room FROM collaboration_members WHERE person=${input.id}`;
@@ -1565,7 +1565,7 @@ export const makeCompany = Effect.fn("Company.make")(function* (
         if (p.id === supervisorId && !p.model) return yield* fail("请为助理指定默认模型。");
         if (p.id !== supervisorId && !isId(p.id)) return yield* fail("Agent 标识无效。");
         const prior = (yield* profiles()).find((x) => x.id === p.id);
-        if (prior && !!prior.lead !== !!p.lead) return yield* fail("不允许改变 Agent 的助理身份。");
+        if (!!prior?.lead !== !!p.lead) return yield* fail("只支持一位助理，不能新增或更换助理。");
         // 旧客户端编辑其他字段时，保留其看不到的额外标签。
         const profile =
           prior && !p.tags && (p.department === undefined || p.department === prior.department)
@@ -1594,7 +1594,7 @@ export const makeCompany = Effect.fn("Company.make")(function* (
             return yield* fail("只能从可用的全局对话创建同一助理的项目会话。");
           yield* guard(manager, grant.version);
         }
-        // 每个全局对话只认领一次原生目录，主助理和成员的线程都复用本群目录。
+        // 每个全局对话只认领一次原生目录，助理和成员的线程都复用本群目录。
         let folder: string | null = null;
         if (folders && Option.contains(yield* folders.scratchRoot, project.root)) {
           const claimed = yield* folders.folderForThread({
@@ -1757,7 +1757,7 @@ export const makeCompany = Effect.fn("Company.make")(function* (
         return yield* fail(stale);
       const destination = input.targetRoom ? yield* relay.targetRoom(room, input.targetRoom) : null;
       if (destination) {
-        if (to.id !== manager.id) return yield* fail("指定项目会话时只能发给主助理。");
+        if (to.id !== manager.id) return yield* fail("指定项目会话时只能发给助理。");
         yield* guard(manager.id, version);
         if (input.prepareWorktree && input.targetWorkspaceVersion === undefined)
           return yield* fail(stale);

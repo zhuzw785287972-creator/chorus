@@ -74,7 +74,7 @@ it.effect(
         ...initial,
         company: names.company,
         needsSetup: false,
-        profiles: [{ ...initial.profiles[0]!, name: names.supervisor, role: "主助理" }],
+        profiles: [{ ...initial.profiles[0]!, name: names.supervisor, role: "助理" }],
       });
     }).pipe(Effect.provide(db)),
 );
@@ -95,8 +95,9 @@ it.effect("sets up just one assistant and keeps the selected Agent and model acr
     assert.isFalse(restored.needsSetup);
     assert.equal(restored.profiles.length, 1);
     assert.equal(restored.profiles[0]!.name, config.supervisor);
-    assert.equal(restored.profiles[0]!.role, "主助理");
+    assert.equal(restored.profiles[0]!.role, "助理");
     assert.deepEqual(restored.profiles[0]!.model, model);
+    assert.include(restored.profiles[0]!.soul, "你是用户的助理。");
     assert.include(restored.profiles[0]!.soul, "能直接回答时");
     assert.include(restored.profiles[0]!.soul, "同一批");
     assert.include(restored.profiles[0]!.soul, "独立评审");
@@ -604,7 +605,34 @@ it.effect(
 
 const secondaryId = "c6984d71-55ab-45d2-a071-25fadd3d14a7";
 const anotherRequest = "999b9a49-29ab-4b43-8056-503986531eb0";
-it.effect("binds grant, roster, plan authors and membership to the chosen supervisor", () =>
+it.effect("keeps one assistant independently of editable job titles", () =>
+  Effect.gen(function* () {
+    const c = yield* setup(() => Effect.die("unexpected provider call"));
+    const original = (yield* snapshot(c)).profiles[0]!;
+    const save = (profile: typeof original) => c.command({ kind: "save", profile });
+    const worker = { ...original, id: secondaryId, name: "小夏", role: "助理", lead: false };
+    yield* c.command({ kind: "grant", enabled: true });
+    yield* save({ ...original, role: "产品经理" });
+    assert.isTrue(yield* Effect.isFailure(save({ ...worker, lead: true })));
+    yield* save(worker);
+    assert.isTrue(yield* Effect.isFailure(save({ ...worker, lead: true })));
+    assert.isTrue(yield* Effect.isFailure(save({ ...original, lead: false })));
+    assert.isTrue(yield* Effect.isFailure(c.command({ kind: "remove", id: supervisorId })));
+    assert.isTrue(
+      yield* Effect.isFailure(c.command({ kind: "grant", manager: worker.id, enabled: true })),
+    );
+    yield* c.command({ kind: "create", room: other, projectId: "b" });
+    const result = yield* snapshot(c, other);
+    assert.deepEqual(
+      result.profiles.filter((p) => p.lead),
+      [{ ...original, role: "产品经理" }],
+    );
+    assert.deepEqual(result.permissions, [{ manager: supervisorId, enabled: true }]);
+    assert.isTrue(result.rooms.every((r) => r.manager === supervisorId));
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("keeps grants, authors and membership isolated in legacy assistant rooms", () =>
   Effect.gen(function* () {
     let approved = false;
     const c = yield* setup((_, _m, _p, _f, ctx) =>
@@ -620,11 +648,14 @@ it.effect("binds grant, roster, plan authors and membership to the chosen superv
             : decision,
       ),
     );
-    const original = (yield* snapshot(c)).profiles[0]!;
     yield* c.command({ kind: "grant", enabled: true });
-    const second = { ...original, id: secondaryId, name: "第二主管", lead: true };
-    yield* c.command({ kind: "save", profile: second });
-    yield* c.command({ kind: "create", projectId: "b", room: other, manager: secondaryId });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO collaboration_profiles(id,name,role,soul,model,lead)
+      SELECT ${secondaryId},'旧助理',role,soul,model,1 FROM collaboration_profiles WHERE id=${supervisorId}`;
+    const create = { kind: "create", projectId: "b", room: other, manager: secondaryId } as const;
+    assert.isTrue(yield* Effect.isFailure(c.command(create)));
+    yield* sql`INSERT INTO collaboration_rooms(id,project_id,title,manager) VALUES(${other},'b','旧会话',${secondaryId})`;
+    yield* sql`INSERT INTO collaboration_members(room,person) VALUES(${other},${secondaryId})`;
     const initial = yield* snapshot(c, other);
     assert.isFalse(initial.enabled);
     assert.deepEqual(

@@ -92,7 +92,7 @@ it.live(
         const make = (question: string, prior?: string) =>
           employeePrompt(
             agent,
-            "主助理",
+            "助理",
             question,
             { "package.json": "内容".repeat(200) },
             false,

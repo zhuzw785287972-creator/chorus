@@ -682,23 +682,16 @@ it.live(
       assert.isTrue(yield* Effect.isFailure(c.command(link)));
       yield* c.command({ kind: "grant", enabled: true });
       assert.isTrue(yield* Effect.isFailure(c.command({ ...link, targetRoom: other })));
-      const profile = {
-        ...(yield* idle(c, origin)).profiles[0]!,
-        id: requestId(),
-        name: "第二助理",
-        lead: true,
-      };
-      yield* c.command({ kind: "save", profile });
-      yield* c.command({ kind: "grant", manager: profile.id, enabled: true });
       const foreignRoom = requestId();
-      const foreign = {
-        kind: "create",
-        room: foreignRoom,
-        manager: profile.id,
-        projectId,
-      } as const;
+      const former = requestId();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO collaboration_profiles(id,name,role,soul,model,lead,enabled)
+        SELECT ${former},'旧助理',role,soul,model,1,1 FROM collaboration_profiles WHERE id=${supervisorId}`;
+      const foreign = { kind: "create", room: foreignRoom, manager: former, projectId } as const;
       assert.isTrue(yield* Effect.isFailure(c.command({ ...foreign, origin })));
-      yield* c.command(foreign);
+      yield* sql`INSERT INTO collaboration_rooms(id,project_id,title,manager)
+        VALUES(${foreignRoom},${projectId},'旧会话',${former})`;
+      yield* sql`INSERT INTO collaboration_members(room,person) VALUES(${foreignRoom},${former})`;
       assert.isTrue(yield* Effect.isFailure(c.command({ ...link, targetRoom: foreignRoom })));
       yield* c.command(link);
       assert.isTrue(yield* Effect.isFailure(c.command({ ...link, room: other })));

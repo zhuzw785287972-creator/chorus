@@ -584,6 +584,7 @@ const migrationEntries = [
   ],
   [206, "CollaborationRoomLinks", () => import("./Migrations/206_CollaborationRoomLinks.ts")],
   [207, "CollaborationDeliveries", () => import("./Migrations/207_CollaborationDeliveries.ts")],
+  [208, "CollaborationAssistant", () => import("./Migrations/208_CollaborationAssistant.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

@@ -497,7 +497,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
   );
   const memberStatus = (p: Profile) =>
     !connected ? gt`离线` : responders.has(p.id) ? gt`工作中` : gt`待命`;
-  const assistantRole = manager.id === supervisorId ? gt`主助理` : gt`助理`;
+  const assistantRole = gt`助理`;
   const memberRole = (p: Profile) => (p.id === manager.id ? assistantRole : p.role);
   const memberHint = (p: Profile) => [p.name, memberRole(p), memberStatus(p)].join(" · ");
   const sending = !!draft.submitting;
@@ -616,7 +616,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
     if (command === "model") setModelOpen(true);
     if (command === "search") open("search");
     if (command === "new") {
-      if (project) void create(project.id, current?.manager);
+      if (project) void create(project.id);
       else selectRoom("");
     }
   };
@@ -802,9 +802,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
     const to = recipients[0];
     const body = content.trim();
     if (targetRoom && recipients.some((p) => p.id !== manager.id)) {
-      return setFailure(
-        gt`指定项目会话后请直接发给主助理。要单独点名 Agent，请先切回自动识别项目。`,
-      );
+      return setFailure(gt`指定项目会话后请直接发给助理。要单独点名 Agent，请先切回自动识别项目。`);
     }
     if (body.startsWith("@")) {
       setFailure(gt`请从当前会话选择成员，引用文件或目录请从 @ 菜单选择。`);
@@ -1383,7 +1381,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                 ))}
               <InlineButton data-link="" onClick={() => open(manager)}>
                 <Pencil size={13} />
-                {manager.id === supervisorId ? gt`查看主助理 SOUL` : gt`查看助理 SOUL`}
+                {gt`查看助理 SOUL`}
               </InlineButton>
             </div>
           </div>
