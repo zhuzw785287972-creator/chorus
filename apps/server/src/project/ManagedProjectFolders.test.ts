@@ -16,9 +16,15 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Scope from "effect/Scope";
+import type * as SqlClient from "effect/sql/SqlClient";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeThread } from "../../testkit/PersistenceFixtures.ts";
+import { supervisorId } from "@t3tools/contracts/collaboration";
+import { makeCompany } from "../collaboration/company.ts";
+import type { Ask } from "../collaboration/nativeThreads.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -118,6 +124,8 @@ const withScratch = <A, E>(
   }) => Effect.Effect<
     A,
     E,
+    | SqlClient.SqlClient
+    | SecureRandom.SecureRandom
     | ManagedProjectFolders.ManagedProjectFolders
     | ProjectService.ProjectService
     | GitWorkflow.GitWorkflowService
@@ -244,6 +252,127 @@ it.effect("creates one Scratch project, even for concurrent first requests", () 
       });
     }),
   ),
+);
+
+it.effect(
+  "isolates global conversations while sharing one scratch folder across each room's turns",
+  () =>
+    withScratch(() =>
+      Effect.gen(function* () {
+        const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { projectId } = yield* scratch.ensureScratchProject;
+        const root = yield* requireRoot;
+        const first = "72ad5513-a9a4-44cd-937d-003310eea146";
+        const second = "3fd09b2a-f39b-4dd6-a6f1-003310eea146";
+        const turns: Array<Parameters<Ask>[4]> = [];
+        const ask: Ask = (prompt, _model, _project, _files, context) => {
+          if (context.manager) {
+            assert.include(prompt, "这是全局对话");
+            assert.notInclude(prompt, "本轮禁止 mode:edit");
+            assert.notInclude(prompt, "collaboration_read");
+          }
+          turns.push(context);
+          return Effect.succeed({
+            reply: "好的",
+            invitations:
+              turns.length === 1
+                ? [{ name: "小禾", role: "编辑", soul: "精简文字", question: "总结对话" }]
+                : [],
+          });
+        };
+        const open = makeCompany(
+          ask,
+          null,
+          "",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          scratch,
+        );
+        const c = yield* open;
+        yield* c.command({ kind: "grant", enabled: true });
+        for (const room of [first, second])
+          yield* c.command({ kind: "create", projectId, room, global: true });
+        const snapshot = (room: string) =>
+          c.subscribe(room).pipe(
+            Stream.filter((s) => !s.active.includes(room)),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+          );
+        const { rooms } = yield* snapshot(first);
+        const folder = rooms.find((r) => r.id === first)!.worktreePath!;
+        const other = rooms.find((r) => r.id === second)!.worktreePath!;
+        assert.isTrue(rooms.every((r) => r.global && !r.branch));
+        assert.notEqual(folder, other);
+        for (const dir of [folder, other]) {
+          assert.equal(path.dirname(dir), root);
+          assert.equal((yield* fs.stat(dir)).type, "Directory");
+        }
+        const send = {
+          kind: "send",
+          room: first,
+          to: supervisorId,
+          text: "你好",
+          requestId: first,
+        } as const;
+        yield* c.command(send);
+        const state = yield* snapshot(first);
+        assert.deepEqual(
+          turns.map((t) => t.manager),
+          [true, false, true],
+        );
+        assert.isTrue(turns.every((t) => t.worktreePath === folder && t.limited && !t.branch));
+        assert.isTrue(
+          state.executions.every((e) => e.access === "brief" && e.workspace === folder),
+        );
+        assert.equal(state.scopes[0]!.access, "brief");
+        assert.equal((yield* snapshot(second)).messages.length, 0);
+        const resumed = yield* open;
+        yield* resumed.command({ ...send, requestId: second });
+        yield* resumed.subscribe(first).pipe(
+          Stream.filter((s) => !s.active.includes(first)),
+          Stream.runHead,
+        );
+        assert.lengthOf(turns, 4);
+        assert.equal(turns[3]!.worktreePath, folder);
+        const rejected = [
+          c.command({
+            kind: "workspace",
+            room: first,
+            workspaceVersion: 0,
+            change: { action: "use", worktreePath: other },
+          }),
+          c.command({
+            ...send,
+            requestId: "515db4ff-e110-4d82-aef3-60dcaf890067",
+            prepareWorktree: { baseBranch: "main", startFromOrigin: false },
+          }),
+          c.command({
+            kind: "approve",
+            room: first,
+            seq: 1,
+            digest: "invalid",
+            requestId: "wrong",
+          }),
+          c.command({
+            kind: "scope",
+            room: first,
+            scope: { ...state.scopes[0]!, access: "project" },
+          }),
+        ];
+        for (const attempt of rejected) {
+          assert.include((yield* attempt.pipe(Effect.flip)).message, "全局对话");
+        }
+        yield* fs.remove(folder);
+        yield* fs.symlink(other, folder);
+        yield* c.command({ ...send, requestId: "42e73c1c-b661-4359-83aa-8adcf43d0c30" });
+        assert.include((yield* snapshot(first)).messages.at(-1)!.body, "全局对话");
+        assert.lengthOf(turns, 4);
+      }),
+    ),
 );
 
 it.effect("keeps the same Scratch project and thread folders after the data folder moves", () =>

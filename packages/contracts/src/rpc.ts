@@ -1,4 +1,13 @@
 import {
+  CollaborationCommand,
+  CollaborationError,
+  CollaborationState,
+  CollaborationWindow,
+  DeliveryRequest,
+  DeliveryPreview,
+  UsageEntry,
+} from "./collaboration.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -724,6 +733,11 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  collaborationDelivery: "collaboration.delivery",
+  collaborationUsage: "collaboration.usage",
+  collaborationSearch: "collaboration.search",
+  collaborationSubscribe: "collaboration.subscribe",
+  collaborationCommand: "collaboration.command",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
@@ -2727,6 +2741,48 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsCollaborationDeliveryRpc = Rpc.make(WS_METHODS.collaborationDelivery, {
+  payload: DeliveryRequest,
+  success: DeliveryPreview,
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+});
+
+const WsCollaborationUsageRpc = Rpc.make(WS_METHODS.collaborationUsage, {
+  payload: Schema.Struct({
+    room: Schema.String,
+    scope: Schema.Literals(["current", "linked", "all"]),
+    before: Schema.optionalKey(Schema.Int),
+  }),
+  success: Schema.Struct({ entries: Schema.Array(UsageEntry), next: Schema.NullOr(Schema.Int) }),
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+});
+const WsCollaborationSearchRpc = Rpc.make(WS_METHODS.collaborationSearch, {
+  payload: Schema.Struct({
+    query: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+    before: Schema.optionalKey(Schema.Int),
+  }),
+  success: Schema.Array(
+    Schema.Struct({
+      seq: Schema.Int,
+      room: Schema.String,
+      name: Schema.String,
+      excerpt: Schema.String,
+    }),
+  ),
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+});
+const WsCollaborationSubscribeRpc = Rpc.make(WS_METHODS.collaborationSubscribe, {
+  payload: Schema.Struct({ room: Schema.String, window: Schema.optionalKey(CollaborationWindow) }),
+  success: CollaborationState,
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsCollaborationCommandRpc = Rpc.make(WS_METHODS.collaborationCommand, {
+  payload: CollaborationCommand,
+  success: Schema.Void,
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+});
+
 const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   payload: HomeWidgetListInput,
   success: HomeWidgetListResult,
@@ -2916,6 +2972,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsScheduledTasksSubscribeRpc,
+  WsCollaborationDeliveryRpc,
+  WsCollaborationUsageRpc,
+  WsCollaborationSearchRpc,
+  WsCollaborationSubscribeRpc,
+  WsCollaborationCommandRpc,
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,

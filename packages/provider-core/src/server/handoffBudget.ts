@@ -1,3 +1,4 @@
+import type { RunAttemptId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
@@ -31,6 +32,7 @@ export function latestNativeContextUsage(
   const runs = new Map(projection.runs.map((run) => [run.id, run]));
   let latest:
     | {
+        attemptId: RunAttemptId;
         usage: ThreadTokenUsageSnapshot;
         modelSelection: ModelSelection;
         reportedAt: string;
@@ -58,6 +60,7 @@ export function latestNativeContextUsage(
     )
       continue;
     latest = {
+      attemptId: attempt.id,
       usage: {
         usedTokens: turn.tokenUsage.usedTokens,
         ...(turn.tokenUsage.maxTokens != null && turn.tokenUsage.maxTokens > 0

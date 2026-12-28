@@ -1,3 +1,6 @@
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
+import { Link } from "@tanstack/react-router";
+import { UsersRound } from "lucide-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -1011,7 +1014,13 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
-export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+export default function Sidebar({
+  routeReveal,
+  contentOnly = false,
+}: {
+  routeReveal: SidebarRouteReveal;
+  contentOnly?: boolean;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const excludedIds = useUiStateStore((store) => store.sidebarExcludedEnvironmentIds);
@@ -1210,6 +1219,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeDraftThread,
     routeDraftRedirect,
   );
+  const sourceRoom =
+    contentOnly &&
+    routeThreadRef?.environmentId === primaryEnvironmentId &&
+    routeThreadRef?.threadId.startsWith(workThreadPrefix)
+      ? routeThreadRef.threadId.slice(workThreadPrefix.length, workThreadPrefix.length + 36)
+      : null;
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   const pagePanelRef = usePagePanelRef();
   const shortcutPanelRef = routeThreadRef ?? pagePanelRef;
@@ -3784,9 +3799,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
-  return (
-    <SidebarFolderDrop>
-      <SidebarChromeHeader isElectron={isElectron} />
+  const content = (
+    <>
       <SidebarContent
         ref={sidebarContentRef}
         className={cn(
@@ -4510,6 +4524,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      {sourceRoom && (
+        <Link
+          to="/collaboration"
+          search={{ room: sourceRoom }}
+          onClick={() => {
+            if (isMobile) setOpenMobile(false);
+          }}
+          className="mx-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-accent"
+        >
+          <UsersRound size={15} />
+          <T>打开所属群聊</T>
+        </Link>
+      )}
+    </>
+  );
+  if (contentOnly) return content;
+  return (
+    <SidebarFolderDrop>
+      <SidebarChromeHeader isElectron={isElectron} />
+      {content}
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

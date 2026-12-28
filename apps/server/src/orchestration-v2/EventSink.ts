@@ -1542,6 +1542,13 @@ const layerBase: Layer.Layer<
           if (!(yield* commandReceipts.insertIfAbsent(reserved))) {
             return { receipt: yield* existingProjectReceipt(input.commandId), event: undefined };
           }
+          // 在写入事务内检查移除过程中刚创建的对话。投影重放不走这条命令路径。
+          if (
+            input.event.type === "project.deleted" &&
+            (yield* ProjectStore.hasCollaborationRooms(sql, input.projectId))
+          ) {
+            return yield* Effect.fail("项目中新增了协作对话，请刷新后归档项目。");
+          }
           const event = yield* eventStore.appendProjectEvent(input.event);
           yield* projectStore.apply(event);
           const receipt = { ...reserved, resultSequence: event.sequence };

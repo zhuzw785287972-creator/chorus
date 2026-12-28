@@ -364,6 +364,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   terminalOpen: boolean;
   onRequestClose?: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
+  getProviderSubtitle?: (entry: ProviderInstanceEntry) => string;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
   /** The owning popup moves focus here when it opens (its `initialFocus`). */
@@ -978,7 +979,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       <div
         ref={pickerContentRef}
         className={cn(
-          "relative flex w-screen max-w-90 flex-row overflow-hidden",
+          "relative flex w-screen flex-row overflow-hidden",
+          props.getProviderSubtitle ? "max-w-122" : "max-w-90",
           props.docked ? "max-sm:h-56 max-sm:w-full max-sm:max-w-none" : "max-h-86.5",
         )}
         // Docked, the popup sets the height; a minimum here would overflow short windows.
@@ -999,6 +1001,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             onSelectInstance={handleSelectInstance}
             onFocusSearch={focusSearchInput}
             instanceEntries={sidebarInstanceEntries}
+            {...(props.getProviderSubtitle
+              ? { getProviderSubtitle: props.getProviderSubtitle }
+              : {})}
             badgeTextByInstanceId={badgeTextByInstanceId}
             showFavorites
             {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}

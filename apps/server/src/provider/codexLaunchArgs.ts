@@ -1,6 +1,13 @@
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
+// 声明了 multi_agent_version 的模型还会读取 agents.enabled。
+export const CODEX_NO_NATIVE_SUBAGENTS = {
+  "features.multi_agent": false,
+  "features.multi_agent_v2": false,
+  "agents.enabled": false,
+} as const;
+
 const T3CODE_CODEX_LAUNCH_ARGS_ENV = "T3CODE_CODEX_LAUNCH_ARGS";
 
 export const resolveCodexLaunchArgs = (

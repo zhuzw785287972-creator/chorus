@@ -54,6 +54,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   badgeText: string | undefined;
   selected: boolean;
+  subtitle: string | undefined;
   hovered: boolean;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
@@ -78,6 +79,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     <Toolbar.Button
       className={cn(
         RAIL_BUTTON_CLASS_NAME,
+        props.subtitle && "aspect-auto min-h-11 justify-start gap-2 px-2 text-left",
         isDisabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
       )}
       data-provider-accent-color={props.entry.accentColor}
@@ -118,6 +120,12 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
               : "color-mix(in oklab, var(--muted) 30%, transparent)"
         }
       />
+      {props.subtitle && (
+        <span className="min-w-0">
+          <span className="block truncate text-xs font-medium">{props.entry.displayName}</span>
+          <span className="block truncate text-2xs text-muted-foreground">{props.subtitle}</span>
+        </span>
+      )}
     </Toolbar.Button>
   );
 
@@ -147,6 +155,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   /** Resolved over the picker's full instance list, so the rail matches the rows and trigger. */
   badgeTextByInstanceId: ReadonlyMap<ProviderInstanceId, string>;
   showFavorites?: boolean;
+  getProviderSubtitle?: (entry: ProviderInstanceEntry) => string;
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
@@ -181,7 +190,10 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
 
   return (
     <Toolbar.Root
-      className="flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30"
+      className={cn(
+        "flex shrink-0 flex-col overflow-hidden bg-muted/30",
+        props.getProviderSubtitle ? "w-42 max-sm:w-32" : "w-11",
+      )}
       data-model-picker-sidebar="true"
       aria-label={m(msg("Providers"))}
       orientation="vertical"
@@ -210,13 +222,18 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   <TooltipTrigger
                     render={
                       <Toolbar.Button
-                        className={RAIL_BUTTON_CLASS_NAME}
+                        className={cn(
+                          RAIL_BUTTON_CLASS_NAME,
+                          props.getProviderSubtitle &&
+                            "aspect-auto h-9 justify-start gap-2.5 px-2.5 text-xs",
+                        )}
                         onClick={() => props.onSelectInstance("favorites")}
                         type="button"
                         aria-label={m(msg("Favorites"))}
                         aria-pressed={props.selectedInstanceId === "favorites"}
                       >
                         <StarIcon className="size-5 fill-current shrink-0" aria-hidden />
+                        {props.getProviderSubtitle && <T>Favorites</T>}
                       </Toolbar.Button>
                     }
                   />
@@ -237,6 +254,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             <ModelPickerSidebarItem
               key={entry.instanceId}
               entry={entry}
+              subtitle={props.getProviderSubtitle?.(entry)}
               instanceEntries={props.instanceEntries}
               badgeText={props.badgeTextByInstanceId.get(entry.instanceId)}
               selected={props.selectedInstanceId === entry.instanceId}
@@ -259,6 +277,8 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                 <Toolbar.Button
                   className={cn(
                     RAIL_BUTTON_CLASS_NAME,
+                    props.getProviderSubtitle &&
+                      "aspect-auto h-9 justify-start gap-2.5 px-2.5 text-xs",
                     "text-muted-foreground hover:text-foreground focus-visible:text-foreground",
                   )}
                   onClick={props.onAddProvider}
@@ -266,6 +286,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   aria-label={m(msg("Add provider"))}
                 >
                   <PlusIcon className="size-5 shrink-0" aria-hidden />
+                  {props.getProviderSubtitle && <T>Add provider</T>}
                 </Toolbar.Button>
               }
             />

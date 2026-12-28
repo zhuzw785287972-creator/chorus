@@ -4,7 +4,7 @@ import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-groupi
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo, useState } from "react";
+import { memo, useState, type HTMLAttributes } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
@@ -42,18 +42,53 @@ export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
 }
 
-/**
- * A project folder in the boring sidebar. It reads like a shelf header: a trailing
- * count and chevron, with the count only while closed and a status dot whenever hidden
- * threads need you.
- */
-export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
-  group: SidebarProjectSnapshot;
-  collapsed: boolean;
-  hiddenThreads: readonly EnvironmentThreadShell[];
+export interface ProjectDragActions {
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
   onDropProject: (group: SidebarProjectSnapshot) => void;
+}
+
+export function useProjectFolderDrag(group: SidebarProjectSnapshot, props: ProjectDragActions) {
+  const [dragOver, setDragOver] = useState(false);
+  const canDrop =
+    props.onDragProject &&
+    props.draggedProject &&
+    props.draggedProject !== group &&
+    folderSection(props.draggedProject) === folderSection(group);
+  if (dragOver && !canDrop) setDragOver(false);
+  return {
+    draggable: !!props.onDragProject,
+    onDragStart: (event) => {
+      event.dataTransfer.setData(PROJECT_DRAG_TYPE, "");
+      event.dataTransfer.effectAllowed = "move";
+      props.onDragProject?.(group.projectKey);
+    },
+    onDragEnd: () => props.onDragProject?.(null),
+    onDragOver: (event) => {
+      if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setDragOver(true);
+    },
+    onDragLeave: (event) => {
+      if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
+        return;
+      setDragOver(false);
+    },
+    onDrop: (event) => {
+      if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
+      event.preventDefault();
+      setDragOver(false);
+      props.onDropProject(group);
+    },
+    "data-thread-move-over": dragOver ? "" : undefined,
+  } satisfies HTMLAttributes<HTMLElement> & { "data-thread-move-over": string | undefined };
+}
+
+interface SidebarProjectFolderHeaderProps extends ProjectDragActions {
+  group: SidebarProjectSnapshot;
+  collapsed: boolean;
+  hiddenThreads: readonly EnvironmentThreadShell[];
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
@@ -61,18 +96,21 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
-}) {
+}
+
+/**
+ * A project folder in the boring sidebar. It reads like a shelf header: a trailing
+ * count and chevron, with the count only while closed and a status dot whenever hidden
+ * threads need you.
+ */
+export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(
+  props: SidebarProjectFolderHeaderProps,
+) {
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
-  const [dragOver, setDragOver] = useState(false);
+  const drag = useProjectFolderDrag(group, props);
   const [cutOffName, setCutOffName] = useState<string | null>(null);
-  const canDrop =
-    props.onDragProject &&
-    props.draggedProject &&
-    props.draggedProject !== group &&
-    folderSection(props.draggedProject) === folderSection(group);
-  if (dragOver && !canDrop) setDragOver(false);
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
@@ -100,34 +138,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         data-sidebar-row={rowId}
         data-project-folder={group.projectKey}
         aria-expanded={!collapsed}
-        draggable={!!props.onDragProject}
-        onDragStart={(event) => {
-          event.dataTransfer.setData(PROJECT_DRAG_TYPE, "");
-          event.dataTransfer.effectAllowed = "move";
-          props.onDragProject?.(group.projectKey);
-        }}
-        onDragEnd={() => props.onDragProject?.(null)}
-        onDragOver={(event) => {
-          if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          setDragOver(true);
-        }}
-        onDragLeave={(event) => {
-          if (
-            event.relatedTarget instanceof Node &&
-            event.currentTarget.contains(event.relatedTarget)
-          )
-            return;
-          setDragOver(false);
-        }}
-        onDrop={(event) => {
-          if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
-          event.preventDefault();
-          setDragOver(false);
-          props.onDropProject(group);
-        }}
-        data-thread-move-over={dragOver ? "" : undefined}
+        {...drag}
         onClick={() => props.onToggle(group)}
         onContextMenu={(event) => {
           event.preventDefault();

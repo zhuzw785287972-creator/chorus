@@ -81,6 +81,12 @@ function toShell(row: ProjectRow): OrchestrationProjectShell {
   };
 }
 
+// 归档和回收站中的对话也要能恢复，不能随项目一起移除。
+export const hasCollaborationRooms = (sql: SqlClient.SqlClient, projectId: ProjectId) =>
+  sql`SELECT 1 FROM collaboration_rooms WHERE project_id=${projectId} LIMIT 1`.pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
+
 export class ProjectStoreV2 extends Context.Service<
   ProjectStoreV2,
   {

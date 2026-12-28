@@ -282,8 +282,9 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     readonly baseDir: Option.Option<string>;
     readonly json: boolean;
     readonly clientLabel?: string;
+    readonly supervised?: boolean;
   },
-  run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
+  run: (tools: ThreadTools, namespace: string) => Effect.Effect<A, E, R>,
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json });
@@ -304,7 +305,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         label: flags.clientLabel ?? "t3 thread cli",
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
-        access: "full-access",
+        access: flags.supervised ? "approval-required" : "full-access",
         peerLink: false,
         client: { deviceType: "bot" },
       }),
@@ -317,7 +318,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
       authorization: `Bearer ${issued.token}`,
       clientName: "t3-thread-cli",
     }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
-    return yield* run(makeThreadTools(session, origin));
+    return yield* run(makeThreadTools(session, origin), `client:${issued.sessionId}`);
   }).pipe(
     Effect.scoped,
     Effect.provideService(References.MinimumLogLevel, minimumLogLevel),

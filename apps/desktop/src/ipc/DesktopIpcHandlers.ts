@@ -1,3 +1,4 @@
+import { previewOrcaDirectory } from "./methods/orcaDirectory.ts";
 import { copyFile, removeStaleCopies } from "./methods/copyFile.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
@@ -171,6 +172,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setWslDistro);
   yield* ipc.handle(setWslOnly);
 
+  yield* ipc.handle(previewOrcaDirectory);
   yield* ipc.handle(pickFolder);
   yield* ipc.handle(toLocalBackendPath);
   yield* ipc.handle(pickProjectFavicon);

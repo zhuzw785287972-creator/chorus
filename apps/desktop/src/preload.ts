@@ -1,3 +1,4 @@
+import { collaborationDesktop } from "./app/CollaborationBuild.ts";
 import type {
   DesktopBridge,
   DesktopPreviewAnnotationVoiceEvent,
@@ -272,6 +273,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   pickFolder: (options) => ipcRenderer.invoke(IpcChannels.PICK_FOLDER_CHANNEL, options),
   toLocalBackendPath: (backendId, path) =>
     ipcRenderer.invoke(IpcChannels.TO_LOCAL_BACKEND_PATH_CHANNEL, { backendId, path }),
+  ...(collaborationDesktop
+    ? { previewOrcaDirectory: () => ipcRenderer.invoke(IpcChannels.PREVIEW_ORCA_DIRECTORY_CHANNEL) }
+    : {}),
   pickProjectFavicon: (initialPath) =>
     ipcRenderer.invoke(IpcChannels.PICK_PROJECT_FAVICON_CHANNEL, initialPath),
   pickThemeFiles: () => ipcRenderer.invoke(IpcChannels.PICK_THEME_FILES_CHANNEL, undefined),

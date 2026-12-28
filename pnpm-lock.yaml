@@ -519,6 +519,9 @@ importers:
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
+      generaltranslation:
+        specifier: 12.0.0
+        version: 12.0.0(typescript@6.0.3)
       knip:
         specifier: 6.53.0
         version: 6.53.0(patch_hash=a9a009edfd3012c3b03d723c66f16009a24835d9558fafdcd8d0817b97e224a7)(@clack/prompts@1.9.0)
@@ -2256,6 +2259,9 @@ importers:
       jsonc-parser:
         specifier: 'catalog:'
         version: 3.3.1
+      smol-toml:
+        specifier: 1.9.1
+        version: 1.9.1
       yaml:
         specifier: ^2.9.0
         version: 2.9.0

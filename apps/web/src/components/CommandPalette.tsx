@@ -644,6 +644,8 @@ function OpenCommandPaletteDialog(props: {
   const [addProjectDraftId] = useState(() =>
     props.openIntent?.kind === "add-project" ? (props.openIntent.draftId ?? null) : null,
   );
+  const onAddedProject =
+    props.openIntent?.kind === "add-project" ? props.openIntent.onAddedProject : undefined;
   const captureProjectOpen = () => {
     const draftId = addProjectDraftId;
     const request = Symbol();
@@ -702,6 +704,7 @@ function OpenCommandPaletteDialog(props: {
     if (!projectOpen.isCurrent()) return;
     if (project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname))) return;
     if (router.latestLocation.pathname === projectOpen.pathname) {
+      if (await onAddedProject?.(projectRef)) return;
       await openProjectNewThread(projectRef);
     }
   };
@@ -2396,7 +2399,10 @@ function OpenCommandPaletteDialog(props: {
           reportProjectFailure(gt`Failed to unarchive project`, result, messages),
         );
       }
-      if (await moveDraftToAddedProject(existing, router.latestLocation.pathname)) {
+      if (
+        (await moveDraftToAddedProject(existing, router.latestLocation.pathname)) ||
+        (await onAddedProject?.(scopeProjectRef(existing.environmentId, existing.id)))
+      ) {
         closeProjectView();
         return;
       }

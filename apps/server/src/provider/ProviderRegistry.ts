@@ -44,6 +44,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { refreshPathFromLoginShell, refreshWindowsPath } from "../os-jank.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
+import { discoverLocalAgents } from "./localAgentDiscovery.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import {
   hydrateCachedProvider,
@@ -272,6 +273,8 @@ export function upsertProviderWorkspaceSnapshot(
 }
 
 const shouldRetainMissingProviderModels = (provider: ServerProvider): boolean => {
+  // 本机隔离会话只能使用本次配置允许的模型。
+  if (provider.collaborationAccess === "brief") return false;
   if (provider.driver === ProviderDriverKind.make("pi")) {
     // Pi auth becomes known only after inventory discovery: empty means unauthenticated; failed/interactive discovery preserves unknown auth and cached models.
     return !(
@@ -574,7 +577,8 @@ export const layer = Layer.effect(
       yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;
     const manifestService = yield* ModelManifest.ModelManifest;
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
-    const updateChecksEnabled = (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const updateChecksEnabled = serverSettings.getSettings.pipe(
       Effect.map((settings) => settings.enableProviderUpdateChecks),
       Effect.orElseSucceed(() => false),
     );
@@ -951,6 +955,11 @@ export const layer = Layer.effect(
     // What the last full pass could see; a later manifest fetch does not reach providers by itself.
     const probedManifestUpdatedAt = yield* Ref.make(initialManifest.updatedAt);
 
+    const detectAgents = discoverLocalAgents().pipe(
+      Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
     const refreshAll = Effect.fn("refreshAll")(function* () {
       yield* refreshHostPath;
       const targetGeneration = yield* Ref.get(cacheGenerationRef);
@@ -995,7 +1004,8 @@ export const layer = Layer.effect(
         if (claimed.kind === "owner") {
           // Detach shared passes so the first caller's interruption cannot cancel other callers' work.
           // Syncing first keeps a refresh right after a rebuild from probing the replaced instance.
-          yield* manifestService.current.pipe(
+          yield* detectAgents.pipe(
+            Effect.andThen(manifestService.current),
             Effect.flatMap(({ updatedAt }) =>
               syncLiveSourcesAndContinue.pipe(
                 Effect.andThen(Ref.get(liveSubsRef)),

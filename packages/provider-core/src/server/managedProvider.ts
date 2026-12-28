@@ -766,6 +766,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     resolveMaintenance: input.resolveMaintenance,
     getSnapshot: Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot)),
     isAwaitingFirstCheck: Ref.get(snapshotStateRef).pipe(Effect.map((state) => !state.checked)),
+    awaitFirstCheck: Deferred.await(firstCheck),
     refresh: Ref.get(snapshotStateRef).pipe(
       // Resolving can contact the vendor or spawn its CLI, which a disabled instance must not do.
       Effect.flatMap(({ snapshot }) =>

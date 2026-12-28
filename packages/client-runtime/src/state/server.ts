@@ -8,6 +8,10 @@ import {
 } from "../errors/translatable.ts";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
+import {
+  applyCollaborationUpdate,
+  type CollaborationState,
+} from "@t3tools/contracts/collaboration";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   type ServerConfig,
@@ -1801,6 +1805,44 @@ export function createServerEnvironmentAtoms<R, E>(
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
+    }),
+    collaborationDelivery: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:collaboration:delivery",
+      tag: WS_METHODS.collaborationDelivery,
+    }),
+    collaborationUsage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:collaboration:usage",
+      tag: WS_METHODS.collaborationUsage,
+    }),
+    collaborationSearch: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:collaboration:search",
+      tag: WS_METHODS.collaborationSearch,
+    }),
+    collaborationLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:collaboration:live",
+      tag: WS_METHODS.collaborationSubscribe,
+      transform: (stream) =>
+        stream.pipe(
+          Stream.mapAccum(
+            (): CollaborationState | undefined => undefined,
+            (previous, update) => {
+              const next = applyCollaborationUpdate(previous, update);
+              return [next, [next]] as const;
+            },
+          ),
+        ),
+    }),
+    persistChatAttachments: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:assets:persist-chat-attachments",
+      tag: WS_METHODS.assetsPersistChatAttachments,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    collaborationCommand: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:collaboration:command",
+      tag: WS_METHODS.collaborationCommand,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
     }),
     homeWidgetsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:home-widgets:live",

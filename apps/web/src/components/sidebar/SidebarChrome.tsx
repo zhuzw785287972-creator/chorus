@@ -1,3 +1,5 @@
+import { APP_BASE_NAME } from "../../branding";
+import { COLLABORATION_APP_NAME } from "../../branding.logic";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -56,8 +58,12 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
+  brand,
+  actions,
 }: {
   isElectron: boolean;
+  brand?: ReactNode;
+  actions?: ReactNode;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -87,8 +93,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         />
       </div>
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
-        <div className="flex shrink-0 items-center gap-1">
-          <SidebarBrand onBackdrop={backdropVariant !== null} />
+        <div className="flex min-w-0 items-center gap-1">
+          {brand ?? <SidebarBrand onBackdrop={backdropVariant !== null} />}
           {isElectron ? (
             <div className="hidden items-center md:flex">
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
@@ -104,6 +110,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
+      {actions}
     </div>
   );
 });
@@ -203,6 +210,9 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+  if (APP_BASE_NAME === COLLABORATION_APP_NAME) {
+    return <span className="text-sm font-semibold tracking-tight">{APP_BASE_NAME}</span>;
+  }
   return (
     <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
       <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />

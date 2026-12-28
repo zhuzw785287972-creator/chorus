@@ -2,6 +2,7 @@
 import * as Electron from "electron";
 import { getLocale, msg } from "gt-i18n";
 
+import { APP_BASE_NAME } from "../app/CollaborationBuild.ts";
 import { m } from "../i18n/messages.ts";
 import { MAC_PERMISSION_HELPER_CHANNEL } from "../ipc/channels.ts";
 
@@ -33,6 +34,7 @@ function helperHtml(permission: MacPermission, icon: string) {
     locale: escapeHtml(getLocale()),
     title,
     icon: escapeHtml(icon),
+    appName: escapeHtml(APP_BASE_NAME),
     close: escapeHtml(m(msg("Close permission helper"))),
     heading: escapeHtml(m(msg("↑ Drag T3 Code into the list above"))),
     drag: escapeHtml(m(msg("Drag T3 Code to System Settings, or click to reveal in Finder"))),
@@ -67,7 +69,7 @@ export class MacPermissionHelper {
     const appIcon = iconPaths
       .map((iconPath) => Electron.nativeImage.createFromPath(iconPath))
       .find((image) => !image.isEmpty());
-    if (!appIcon) throw new Error("The packaged T3 Code icon is missing.");
+    if (!appIcon) throw new Error(`The packaged ${APP_BASE_NAME} icon is missing.`);
     const icon = appIcon.resize({ width: 64, height: 64 });
     const window = new Electron.BrowserWindow({
       width: 560,

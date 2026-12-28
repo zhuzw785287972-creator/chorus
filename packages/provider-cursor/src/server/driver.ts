@@ -20,7 +20,14 @@ import {
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type { CursorAdapterDriverEnv } from "./adapter.ts";
-import { CursorProviderCapabilities } from "./capabilities.ts";
+import { CursorProviderCapabilities, localCapabilities } from "./capabilities.ts";
+import { localGrokId } from "@t3tools/contracts/collaboration";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { createModelCapabilities } from "@t3tools/shared/model";
+import { buildServerProvider } from "@t3tools/provider-core/server/snapshotProbe";
+import * as DateTime from "effect/DateTime";
+import { clearGrokInputs, makeGrokRunner, readGrok } from "./localGrok.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { buildInitialCursorProviderSnapshot, checkCursorProviderStatus } from "./status.ts";
 import * as CursorSdkCatalog from "./CursorSdkCatalog.ts";
@@ -111,14 +118,132 @@ export const CursorDriver: ProviderDriver<
       driverKind: DRIVER_KIND,
       instanceId,
     });
+    const local = instanceId === localGrokId;
+    const name = displayName ?? (local ? "Grok Build · 本机" : "Grok Build");
     const stampIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
-      displayName: displayName ?? "Grok Build",
+      displayName: name,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
     const effectiveConfig = { ...config, enabled } satisfies CursorSettings;
+    if (local) {
+      const home =
+        (yield* HostProcess.Platform) === "darwin" ? yield* HostProcess.HomeDirectory : "";
+      const random = yield* SecureRandom.SecureRandom;
+      const root = path.join(host.paths.stateDir, "grok-local");
+      yield* Effect.tryPromise({
+        try: () => clearGrokInputs(root),
+        catch: (cause) =>
+          new ProviderDriverError({
+            driver: DRIVER_KIND,
+            instanceId,
+            detail: "本机 Grok 临时输入清理失败。",
+            cause,
+          }),
+      });
+      const localSnapshot = Effect.fn("Grok.localSnapshot")(function* (phase: "initial" | "probe") {
+        const install =
+          enabled && phase === "probe"
+            ? yield* Effect.promise(() => readGrok(home, config.binaryPath))
+            : undefined;
+        const capabilities = createModelCapabilities({ optionDescriptors: [] });
+        const models = Array.from(install?.models.keys() ?? [], (slug) => ({
+          slug,
+          name: slug,
+          isCustom: false,
+          capabilities,
+          supportsTextGeneration: false,
+          notice:
+            "协作会话使用本机 Grok 配置。仅支持文字与指定文件快照，可停止，补充要求排在下一轮。",
+        }));
+        return stampIdentity({
+          ...buildServerProvider({
+            enabled,
+            presentation: {
+              displayName: name,
+              supportsConversationRollback: false,
+              showInteractionModeToggle: false,
+            },
+            checkedAt: yield* Effect.map(DateTime.now, DateTime.formatIso),
+            models,
+            probe: {
+              installed: !!install,
+              version: null,
+              status: models.length ? "ready" : "warning",
+              auth: { status: "unknown" },
+              message: !enabled
+                ? "本机 Grok Build 已停用。"
+                : phase === "initial"
+                  ? "正在检测本机 Grok Build。"
+                  : models.length
+                    ? "沿用本机 Grok 配置。协作会话仅支持文字和指定资料，可停止，补充消息顺序执行。"
+                    : "未找到本机 Grok CLI 或可用的回环模型配置。",
+            },
+          }),
+          collaborationAccess: "brief",
+          setup: { canAuthenticate: false, canInstall: false },
+        });
+      });
+      const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
+      const snapshot = yield* makeManagedServerProvider({
+        ...snapshotSettings,
+        resolveMaintenance: () => Effect.succeed(MAINTENANCE_CAPABILITIES),
+        haveSettingsChanged: haveProviderSnapshotSettingsChanged,
+        initialSnapshot: () => localSnapshot("initial"),
+        checkProvider: localSnapshot("probe"),
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderDriverError({
+              driver: DRIVER_KIND,
+              instanceId,
+              detail: "无法载入本机 Grok Build。",
+              cause,
+            }),
+        ),
+      );
+      const orchestrationAdapter = yield* makeLazyProviderAdapter({
+        instanceId,
+        driver: DRIVER_KIND,
+        getCapabilities: () => Effect.succeed(localCapabilities),
+        planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+        loadModule: () => import("./adapter.ts"),
+        create: ({ makeCursorAdapter }) =>
+          makeCursorAdapter({ instanceId, environment: {} }).pipe(
+            Effect.provideService(
+              CursorAgentSdk.CursorAgentSdkRunner,
+              makeGrokRunner(home, root, random, config.binaryPath),
+            ),
+          ),
+      });
+      const unavailable = () =>
+        Effect.fail(
+          new TextGenerationError({
+            operation: "grok-local",
+            detail: "本机 Grok Build 只用于协作会话。",
+          }),
+        );
+      return {
+        instanceId,
+        driverKind: DRIVER_KIND,
+        continuationIdentity,
+        displayName: name,
+        accentColor,
+        enabled,
+        snapshot,
+        orchestrationAdapter,
+        textGeneration: {
+          generateTranscriptionPostProcessing: unavailable,
+          generateCommitMessage: unavailable,
+          generatePrContent: unavailable,
+          generateBranchName: unavailable,
+          generateThreadTitle: unavailable,
+          generateReviewGuide: unavailable,
+        },
+      } satisfies ProviderInstance;
+    }
     const credentials = yield* CursorCredentialStore.makeCursorCredentialStore(
       instanceId,
       path.join(

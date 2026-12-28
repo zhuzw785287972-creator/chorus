@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
 
 import baseConfig from "../../vite.config.ts";
+import { chorusUiPlugin, chorusUiSource } from "../../scripts/lib/chorus-ui.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
@@ -22,16 +23,24 @@ import {
 export { shouldBundleCliDependency };
 
 const sourceDir = NodePath.join(import.meta.dirname, "src");
+const repoEnv = loadRepoEnv();
+const chorus = repoEnv.T3CODE_COLLABORATION_DESKTOP === "1";
+const piExtension = "packages/provider-pi/src/server/mcpExtension.ts";
+const piSource = NodeFS.readFileSync(new URL("../../" + piExtension, import.meta.url), "utf8");
 const serverAssets = Object.fromEntries(
   NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
     .sort()
-    .map((file) => [
-      file.replaceAll("\\", "/"),
-      NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
-    ]),
+    .map((file) => {
+      const id = file.replaceAll("\\", "/");
+      const content = NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8");
+      const ui =
+        id === "startup.raw.html" ||
+        id === "preview/passkeys.raw.js" ||
+        id === "device/agentDeviceLauncher.raw.mjs";
+      return [id, chorus && ui ? content.replaceAll("T3 Code", "Chorus") : content];
+    }),
 );
 
-const repoEnv = loadRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -103,6 +112,7 @@ export default mergeConfig(
     },
     pack: {
       plugins: [
+        ...(chorus ? [chorusUiPlugin()] : []),
         {
           // Every server module reads its version from this manifest import.
           name: "t3code:build-version",
@@ -196,10 +206,7 @@ export default mergeConfig(
       define: {
         __T3CODE_SERVER_ASSETS__: JSON.stringify(serverAssets),
         __T3CODE_PI_MCP_EXTENSION__: JSON.stringify(
-          NodeFS.readFileSync(
-            new URL("../../packages/provider-pi/src/server/mcpExtension.ts", import.meta.url),
-            "utf8",
-          ),
+          chorus ? chorusUiSource(piExtension, piSource) : piSource,
         ),
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),

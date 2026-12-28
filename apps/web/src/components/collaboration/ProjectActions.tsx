@@ -1,0 +1,242 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import { useGT, useMessages } from "gt-react";
+import { Archive, ChevronDown, ChevronRight, Ellipsis, Pin } from "lucide-react";
+import { createContext, use, useState, type MouseEvent, type ReactNode } from "react";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
+import { editorLabelForPlatform } from "../../editorLabels";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useProjectGroupUpdate } from "../../hooks/useProjectGroupUpdate";
+import { useRemoveProjectMembers } from "../../hooks/useRemoveProjectMembers";
+import { readLocalApi } from "../../localApi";
+import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
+import { useUiStateStore } from "../../uiStateStore";
+import { useOpenInActions } from "../chat/OpenInPicker";
+import {
+  useProjectFolderDrag,
+  type ProjectDragActions,
+} from "../sidebar/SidebarProjectFolderHeader";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { toastManager } from "../ui/toast";
+import { Modal } from "./Directory";
+import { projectSections } from "./ProjectActions.logic";
+
+const ProjectDrag = createContext<ProjectDragActions | null>(null);
+
+export function ProjectList({
+  projects,
+  children,
+}: {
+  projects: readonly EnvironmentProject[];
+  children: (project: SidebarProjectSnapshot) => ReactNode;
+}) {
+  const gt = useGT();
+  const order = useUiStateStore((state) => state.projectOrder);
+  const [expanded, setExpanded] = useState(false);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const { active, archived } = projectSections(projects, order);
+  const groups = [...active, ...archived];
+  const draggedProject = groups.find((p) => p.projectKey === dragged);
+  const onDropProject = (target: SidebarProjectSnapshot) => {
+    if (!draggedProject) return;
+    useUiStateStore
+      .getState()
+      .reorderProjects(groups, groups.indexOf(draggedProject), groups.indexOf(target));
+    setDragged(null);
+  };
+
+  return (
+    <ProjectDrag value={{ draggedProject, onDragProject: setDragged, onDropProject }}>
+      {active.map(children)}
+      {archived.length > 0 && (
+        <>
+          <Button
+            variant="ghost-muted"
+            size="sm"
+            className="mt-2 w-full justify-start"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <Archive />
+            {gt`已归档项目`} <span className="tabular-nums">{archived.length}</span>
+            {expanded ? <ChevronDown /> : <ChevronRight />}
+          </Button>
+          {expanded && archived.map(children)}
+        </>
+      )}
+    </ProjectDrag>
+  );
+}
+
+export function ProjectActions({
+  project,
+  hasRooms,
+  children,
+}: {
+  project: SidebarProjectSnapshot;
+  hasRooms: boolean;
+  children: ReactNode;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const { environmentId, workspaceRoot, memberProjects, pinned, archived } = project;
+  const drag = useProjectFolderDrag(project, use(ProjectDrag)!);
+  const [name, setName] = useState<string | null>(null);
+  const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const { updateProjectGroup, canOrganizeProjectGroup } = useProjectGroupUpdate();
+  const organize = operate && canOrganizeProjectGroup(memberProjects);
+  const removeProject = useRemoveProjectMembers();
+  const { copyToClipboard } = useCopyToClipboard({
+    onCopy: () => toastManager.add({ type: "success", title: gt`已复制项目路径` }),
+    onError: () => toastManager.add({ type: "error", title: gt`复制项目路径失败` }),
+  });
+  const editors = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.availableEditors,
+  );
+  const { effectiveEditors, canOpenEditor, openInEditor } = useOpenInActions({
+    environmentId,
+    availableEditors: editors ?? [],
+    openInCwd: workspaceRoot,
+  });
+
+  const showMenu = async (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const api = readLocalApi();
+    if (!api) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const position =
+      event.type === "click"
+        ? { x: bounds.left, y: bounds.bottom }
+        : { x: event.clientX, y: event.clientY };
+    const items: ContextMenuItem[] = [
+      { id: "rename", label: gt`重命名项目`, icon: "pencil", disabled: !operate },
+      { id: "copy", label: gt`复制项目路径`, icon: "copy" },
+      ...effectiveEditors.map((editor) => ({
+        id: `open:${editor}`,
+        disabled: !canOpenEditor,
+        label: gt`在 ${{ editor: editorLabelForPlatform(editor, navigator.platform, messages) }} 中打开`,
+      })),
+      ...(archived
+        ? []
+        : [
+            {
+              id: "pin",
+              label: pinned ? gt`取消置顶项目` : gt`置顶项目`,
+              icon: pinned ? "pin-off" : "pin",
+              disabled: !organize,
+              separatorBefore: true,
+            },
+          ]),
+      {
+        id: "archive",
+        label: archived ? gt`恢复项目` : gt`归档项目`,
+        icon: archived ? "archive-restore" : "archive",
+        disabled: !organize,
+      },
+      {
+        id: "remove",
+        label: hasRooms ? gt`移除项目（仍有对话，请归档）` : gt`移除项目`,
+        destructive: true,
+        icon: "trash-2",
+        disabled: !operate || hasRooms,
+        separatorBefore: true,
+      },
+    ];
+    const source = contextMenuSourceOf(event);
+    const choice = await settlePromise(() => api.contextMenu.show(items, position, source));
+    if (choice._tag === "Failure" || !choice.value) return;
+    const action = choice.value;
+    switch (action) {
+      case "rename":
+        if (operate) setName(project.title);
+        return;
+      case "copy":
+        copyToClipboard(workspaceRoot);
+        return;
+      case "pin":
+        if (organize)
+          await updateProjectGroup(memberProjects, { pinned: !pinned }, gt`更新项目置顶状态失败`);
+        return;
+      case "archive":
+        if (organize)
+          await updateProjectGroup(
+            memberProjects,
+            { archived: !archived },
+            gt`更新项目归档状态失败`,
+          );
+        return;
+      case "remove":
+        if (operate && !hasRooms) await removeProject(memberProjects, project, memberProjects);
+        return;
+      default: {
+        const editor = effectiveEditors.find((id) => action === `open:${id}`);
+        if (editor && canOpenEditor) await openInEditor(editor);
+      }
+    }
+  };
+
+  return (
+    <>
+      <div
+        {...drag}
+        onContextMenu={showMenu}
+        onKeyDown={openContextMenuFromKeyboard}
+        className="flex min-w-0 flex-1 items-center gap-1 rounded-(--control-radius) data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+      >
+        {children}
+        {pinned && !archived && (
+          <Pin aria-label={gt`已置顶`} className="size-3 text-muted-foreground" />
+        )}
+        <Button
+          variant="ghost-muted"
+          size="icon-sm"
+          aria-label={gt`${{ project: project.title }} 项目操作`}
+          onClick={showMenu}
+        >
+          <Ellipsis />
+        </Button>
+      </div>
+      {name !== null && (
+        <Modal title={gt`重命名项目`} close={() => setName(null)}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const title = name.trim();
+              if (!title || !operate) return;
+              if (
+                title === project.title ||
+                (await updateProjectGroup(memberProjects, { title }, gt`重命名项目失败`))._tag ===
+                  "Success"
+              )
+                setName(null);
+            }}
+          >
+            <Input
+              aria-label={gt`项目名称`}
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                type="button"
+                onClick={() => setName(null)}
+              >{gt`取消`}</Button>
+              <Button type="submit" disabled={!operate || !name.trim()}>{gt`保存`}</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}

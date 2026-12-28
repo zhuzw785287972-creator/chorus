@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
@@ -42,6 +43,9 @@ import {
 import * as RpcAuthorization from "./RpcAuthorization.ts";
 
 describe("RPC authorization scopes", () => {
+  it("guards message search like collaboration history", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.collaborationSearch)).toBe(AuthAccessWriteScope);
+  });
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
@@ -174,6 +178,105 @@ describe("RPC scope middleware", () => {
     }),
   );
 });
+
+it.effect(
+  "checks separate read and write grants before exposing delivery content or changing files",
+  () =>
+    Effect.gen(function* () {
+      const method = WS_METHODS.collaborationDelivery;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const handled: string[] = [];
+      const handler = group.toLayerHandler(method, ({ action }) =>
+        Effect.sync(() => {
+          handled.push(action);
+          return { revision: "r", root: "/origin", branch: "main", files: [] };
+        }),
+      );
+      const client = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+        );
+      const request = { room: "room", seq: 1, digest: "d", action: "preview" } as const;
+      const base = [
+        AuthAccessWriteScope,
+        AuthOrchestrationReadScope,
+        AuthOrchestrationOperateScope,
+      ] as const;
+      const chat = yield* client(...base);
+      expect(yield* chat[method](request).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: AuthFilesystemReadScope,
+      });
+      const reader = yield* client(...base, AuthFilesystemReadScope);
+      yield* reader[method](request);
+      const writer = yield* client(...base, AuthFilesystemReadScope, AuthFilesystemWriteScope);
+      for (const action of ["apply", "rollback"] as const) {
+        const change = { ...request, action, revision: "r", paths: ["README.md"] };
+        expect(yield* reader[method](change).pipe(Effect.flip)).toMatchObject({
+          requiredPermission: AuthFilesystemWriteScope,
+        });
+        yield* writer[method](change);
+      }
+      expect(handled).toEqual(["preview", "apply", "rollback"]);
+    }),
+);
+
+it.effect(
+  "requires source control write for group checkout changes but not ordinary messages",
+  () =>
+    Effect.gen(function* () {
+      const command = WS_METHODS.collaborationCommand;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof command> =>
+            tag !== command,
+        ),
+      );
+      const handled: string[] = [];
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            group.toLayerHandler(command, ({ kind }) =>
+              Effect.sync(() => {
+                handled.push(kind);
+              }),
+            ),
+            RpcAuthorization.layer([AuthAccessWriteScope, AuthOrchestrationOperateScope]),
+          ),
+        ),
+      );
+      const message = {
+        kind: "send",
+        room: "336da304-cc81-422d-b186-795bc3a79885",
+        to: "supervisor",
+        text: "hello",
+        requestId: "e738fcfd-4814-4726-8b1a-4ca40f2310cb",
+      } as const;
+      yield* client[command](message);
+      const denied = {
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthSourceControlWriteScope,
+      };
+      expect(
+        yield* client[command]({
+          ...message,
+          prepareWorktree: { baseBranch: "main", startFromOrigin: false },
+        }).pipe(Effect.flip),
+      ).toMatchObject(denied);
+      expect(
+        yield* client[command]({
+          kind: "workspace",
+          room: message.room,
+          workspaceVersion: 0,
+          change: { action: "switch", branch: "main" },
+        }).pipe(Effect.flip),
+      ).toMatchObject(denied);
+      expect(handled).toEqual(["send"]);
+    }),
+);
 
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>
   Effect.gen(function* () {

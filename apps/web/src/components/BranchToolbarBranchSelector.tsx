@@ -16,6 +16,7 @@ import {
 import {
   trimAsciiWhitespace,
   type EnvironmentId,
+  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type { VcsRef } from "@t3tools/contracts/git";
@@ -106,6 +107,13 @@ interface BranchToolbarBranchSelectorProps {
   envLocked: boolean;
   effectiveEnvModeOverride?: "local" | "worktree";
   activeThreadBranchOverride?: string | null;
+  // A shared checkout is switched by its owner in the same operation as updating the binding.
+  checkout?: {
+    projectId: ProjectId;
+    worktreePath: string | null;
+    onSelect: (branch: VcsRef, path: string | null) => Promise<void>;
+    onCreate: (branch: string) => Promise<void>;
+  };
   onActiveThreadBranchOverrideChange?: (refName: string | null) => void;
   startFromOrigin: boolean;
   onStartFromOriginChange: (startFromOrigin: boolean) => void;
@@ -136,6 +144,7 @@ export function BranchToolbarBranchSelector({
   envLocked,
   effectiveEnvModeOverride,
   activeThreadBranchOverride,
+  checkout,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
   onStartFromOriginChange,
@@ -168,18 +177,24 @@ export function BranchToolbarBranchSelector({
     reportFailure: false,
   });
   const threadRef = scopeThreadRef(environmentId, threadId);
-  const serverThread = useQuietThreadShell(threadRef);
+  const serverThread = useQuietThreadShell(checkout ? null : threadRef);
   const serverSession = serverThread?.runtime ?? null;
   const draftThread = useComposerDraftStore((store) =>
-    draftId ? store.getDraftSession(draftId) : store.getDraftThreadByRef(threadRef),
+    checkout
+      ? null
+      : draftId
+        ? store.getDraftSession(draftId)
+        : store.getDraftThreadByRef(threadRef),
   );
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
 
-  const activeProjectRef = serverThread
-    ? scopeProjectRef(serverThread.environmentId, serverThread.projectId)
-    : draftThread
-      ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
-      : null;
+  const activeProjectRef = checkout
+    ? scopeProjectRef(environmentId, checkout.projectId)
+    : serverThread
+      ? scopeProjectRef(serverThread.environmentId, serverThread.projectId)
+      : draftThread
+        ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
+        : null;
   const activeProject = useProject(activeProjectRef);
 
   const activeThreadId = serverThread?.id ?? (draftThread ? threadId : undefined);
@@ -189,9 +204,11 @@ export function BranchToolbarBranchSelector({
       : (serverThread?.branch ?? draftThread?.branch ?? null);
   const activeWorktreePath = forceNewWorktree
     ? null
-    : serverThread
-      ? serverThread.worktreePath
-      : (draftThread?.worktreePath ?? null);
+    : checkout
+      ? checkout.worktreePath
+      : serverThread
+        ? serverThread.worktreePath
+        : (draftThread?.worktreePath ?? null);
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const branchCwd = activeWorktreePath ?? activeProjectCwd;
   const hasServerThread = serverThread !== null;
@@ -206,7 +223,7 @@ export function BranchToolbarBranchSelector({
     });
 
   const readLatestThreadState = () =>
-    readThreadShell(threadRef) ??
+    (checkout ? null : readThreadShell(threadRef)) ??
     serverThread ?? { runtime: null, branch: activeThreadBranch, worktreePath: activeWorktreePath };
 
   const reportSwitchFailure = (result: AtomCommandResult<unknown, unknown>) => {
@@ -242,6 +259,10 @@ export function BranchToolbarBranchSelector({
     automatic = false,
     remoteBase = false,
   ) => {
+    if (checkout) {
+      onActiveThreadBranchOverrideChange?.(branch);
+      return true;
+    }
     if (
       !activeThreadId ||
       !activeProject ||
@@ -498,6 +519,10 @@ export function BranchToolbarBranchSelector({
       );
       return;
     }
+    if (checkout) {
+      void action();
+      return;
+    }
     startBranchActionTransition(async () => {
       await action();
       branchRefState.refresh();
@@ -508,7 +533,7 @@ export function BranchToolbarBranchSelector({
   const beginBranchPick = () => {
     const token = Symbol();
     latestSelectionRef.current = token;
-    if (hasServerThread) return () => latestSelectionRef.current === token;
+    if (checkout || hasServerThread) return () => latestSelectionRef.current === token;
     const store = useComposerDraftStore.getState();
     const target = draftId ?? threadRef;
     const targetId = draftId ?? store.getDraftIdByRef(threadRef);
@@ -564,9 +589,12 @@ export function BranchToolbarBranchSelector({
     handleOpenChange(false);
     onComposerFocusRequest?.();
 
-    const refName = listedRef.worktreePath
-      ? await readSelectedRef(listedRef.worktreePath, listedRef)
-      : listedRef;
+    // Shared checkouts validate the selected path and branch together on the server.
+    // An outdated worktree must never turn into a switch of the current directory.
+    const refName =
+      !checkout && listedRef.worktreePath
+        ? await readSelectedRef(listedRef.worktreePath, listedRef)
+        : listedRef;
     // A later pick made while this one was confirming its worktree wins.
     if (!isCurrentPick()) return;
     latest = readLatestThreadState();
@@ -586,6 +614,10 @@ export function BranchToolbarBranchSelector({
     )
       return;
 
+    if (checkout) {
+      runBranchAction(() => checkout.onSelect(refName, selectionTarget.nextWorktreePath));
+      return;
+    }
     if (
       selectionTarget.reuseExistingWorktree &&
       !(selectionTarget.staysInActiveCheckout && canWriteSourceControl)
@@ -668,6 +700,12 @@ export function BranchToolbarBranchSelector({
     if (!canChangeThreadBranch) return;
     const name = sanitizeNewRefName(rawName);
     if (!branchCwd || !name || isBranchActionPending) return;
+    if (checkout) {
+      handleOpenChange(false);
+      onComposerFocusRequest?.();
+      runBranchAction(() => checkout.onCreate(name));
+      return;
+    }
     const isCurrentPick = beginBranchPick();
 
     handleOpenChange(false);
@@ -982,7 +1020,7 @@ export function BranchToolbarBranchSelector({
           className,
         )}
       >
-        {displayMode !== "panel" ? (
+        {displayMode !== "panel" && !checkout ? (
           <ThreadPullRequestBadgeControl
             render={<ComposerControl size="xs" />}
             badge={prBadge}

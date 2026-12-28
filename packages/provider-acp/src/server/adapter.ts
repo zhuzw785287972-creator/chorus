@@ -838,6 +838,8 @@ export interface AcpAdapterFlavor {
   };
   /** Antigravity 1.5+ usage: inputTokens leaves out cachedReadTokens, while outputTokens already includes thoughtTokens. */
   readonly geminiPromptUsage?: boolean;
+  /** 使用该轮实际派发后收到的 usage_update，不能沿用会话上次的用量。 */
+  readonly reportsPromptContext?: boolean;
   /**
    * Fails a dispatched prompt after this long with no update for its session while no
    * agent request, tool or subagent is open, and replaces the agent before the next turn.
@@ -2105,6 +2107,7 @@ interface ActiveAcpTurn {
       }
     | undefined;
   contextUsage: ThreadTokenUsageSnapshot | null;
+  promptContextUsage?: ThreadTokenUsageSnapshot;
   nativeMetadata: OrchestrationV2ProviderThreadNativeMetadata | null;
   readonly tools: Map<string, AcpToolCallState>;
   /** Confirmed T3 MCP tool outputs keyed by `${toolCallId}\0${tool}\0${inputHash}`. */
@@ -8291,6 +8294,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               );
               if (context?.nativeThreadId === notification.sessionId) {
                 context.contextUsage = stateEvent.usage;
+                if (
+                  flavor.reportsPromptContext &&
+                  !context.finalized &&
+                  (yield* Deferred.isDone(context.promptDispatched))
+                ) {
+                  context.promptContextUsage = stateEvent.usage;
+                }
               }
             } else {
               const metadata = yield* Ref.modify(nativeMetadataBySessionId, (current) => {
@@ -10914,6 +10924,18 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           startedAt: context.startedAt,
           completedAt,
           ...(context.contextDeferred === true ? { contextDeferred: true } : {}),
+          ...(status === "completed" &&
+          completedAt &&
+          context.promptContextUsage &&
+          context.promptContextUsage === context.contextUsage
+            ? {
+                tokenUsage: {
+                  usedTokens: context.promptContextUsage.usedTokens,
+                  maxTokens: context.promptContextUsage.maxTokens ?? null,
+                  updatedAt: DateTime.formatIso(completedAt),
+                },
+              }
+            : {}),
           ...(status === "running" || status === "pending"
             ? {}
             : {
@@ -12063,11 +12085,16 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             hasBrowserTools: mcpSession?.capabilities?.has("preview") === true,
             ...(toolExposure === undefined ? {} : { toolExposure }),
           } satisfies T3AcpInstructionState;
+          const nativePromptText =
+            turnInput.fullPrompt !== undefined &&
+            !(yield* Ref.get(contextUsageBySessionId)).has(sessionId)
+              ? turnInput.fullPrompt
+              : turnInput.message.text;
           const userText =
             flavor.rewriteUserText === undefined
-              ? turnInput.message.text
+              ? nativePromptText
               : yield* flavor
-                  .rewriteUserText(turnInput.message.text, turnInput)
+                  .rewriteUserText(nativePromptText, turnInput)
                   .pipe(
                     Effect.provideService(
                       ChildProcessSpawner.ChildProcessSpawner,

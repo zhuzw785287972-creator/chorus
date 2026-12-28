@@ -694,6 +694,8 @@ export interface ProviderAdapterTurnInput {
   readonly rootNodeId: NodeId;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly message: ProviderAdapterTurnMessage;
+  /** 原生历史在投递前失效时使用的原文，仅用于本次发送。 */
+  readonly fullPrompt?: string;
   /** Leading characters of `message.text` that are inline handoff context, not the user's words. */
   readonly inlineContextLength?: number;
   /**

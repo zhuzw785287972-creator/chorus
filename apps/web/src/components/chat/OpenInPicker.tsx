@@ -60,44 +60,26 @@ function getOpenInIconClass(kind: OpenInOption["kind"]) {
   return cn(kind === "brand" ? "text-foreground opacity-100" : "text-muted-foreground");
 }
 
-export const OpenInPicker = memo(function OpenInPicker({
+export function useOpenInActions({
   environmentId,
-  openFavoriteEditorShortcutLabel,
   availableEditors,
   openInCwd,
   openInCwdIsFile = false,
-  compact = false,
-  enableShortcut = true,
-  displayMode = "toolbar",
   fileManagerAction = "open",
 }: {
   environmentId: EnvironmentId;
-  openFavoriteEditorShortcutLabel: string | null;
   availableEditors: ReadonlyArray<EditorId>;
   openInCwd: string | null;
   openInCwdIsFile?: boolean;
-  compact?: boolean;
-  enableShortcut?: boolean;
-  displayMode?: "toolbar" | "panel";
   fileManagerAction?: FileManagerAction;
 }) {
-  const gt = useGT();
-  const messages = useMessages();
-  const isPanel = displayMode === "panel";
-  const ActionGroup = isPanel ? "div" : Group;
-  const panelAnchorRef = useRef<HTMLDivElement | null>(null);
   const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
   const remote = useRemoteOpenState(environmentId);
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const isHostEditorDenied = remote.mode === "local-exec" && !canOperateHost;
   const canOpenEditor = remote.mode !== "remote-unavailable" && !isHostEditorDenied;
-  const [menuOpen, setMenuOpen] = useComposerMenuState(isHostEditorDenied);
   const remoteCapableEditors = useRemoteCapableEditors();
   const [remoteHintSeen, markRemoteHintSeen] = useRemoteOpenHint();
-  const environmentLabel = useAtomValue(
-    environmentCatalog.catalogValueAtom,
-    (catalog) => catalog.entries.get(environmentId)?.target.label ?? null,
-  );
   // Remote editors run on the viewing machine; only desktop can probe that PATH.
   const effectiveEditors = remote.mode === "local-exec" ? availableEditors : remoteCapableEditors;
   const [preferredEditor, setPreferredEditor] = usePreferredEditor(effectiveEditors);
@@ -139,6 +121,67 @@ export const OpenInPicker = memo(function OpenInPicker({
     return (await result)._tag === "Success";
   };
 
+  return {
+    remote,
+    isHostEditorDenied,
+    canOpenEditor,
+    remoteHintSeen,
+    effectiveEditors,
+    preferredEditor,
+    setPreferredEditor,
+    isEditorUnavailable,
+    openInEditor,
+  };
+}
+
+export const OpenInPicker = memo(function OpenInPicker({
+  environmentId,
+  openFavoriteEditorShortcutLabel,
+  availableEditors,
+  openInCwd,
+  openInCwdIsFile = false,
+  compact = false,
+  enableShortcut = true,
+  displayMode = "toolbar",
+  fileManagerAction = "open",
+}: {
+  environmentId: EnvironmentId;
+  openFavoriteEditorShortcutLabel: string | null;
+  availableEditors: ReadonlyArray<EditorId>;
+  openInCwd: string | null;
+  openInCwdIsFile?: boolean;
+  compact?: boolean;
+  enableShortcut?: boolean;
+  displayMode?: "toolbar" | "panel";
+  fileManagerAction?: FileManagerAction;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const isPanel = displayMode === "panel";
+  const ActionGroup = isPanel ? "div" : Group;
+  const panelAnchorRef = useRef<HTMLDivElement | null>(null);
+  const {
+    remote,
+    isHostEditorDenied,
+    canOpenEditor,
+    remoteHintSeen,
+    effectiveEditors,
+    preferredEditor,
+    setPreferredEditor,
+    isEditorUnavailable,
+    openInEditor,
+  } = useOpenInActions({
+    environmentId,
+    availableEditors,
+    openInCwd,
+    openInCwdIsFile,
+    fileManagerAction,
+  });
+  const [menuOpen, setMenuOpen] = useComposerMenuState(isHostEditorDenied);
+  const environmentLabel = useAtomValue(
+    environmentCatalog.catalogValueAtom,
+    (catalog) => catalog.entries.get(environmentId)?.target.label ?? null,
+  );
   const backgroundThread = use(BackgroundThreadContext);
   const [hovered, setHovered] = useState(false);
   const [keyboardFocused, setKeyboardFocused] = useState(false);

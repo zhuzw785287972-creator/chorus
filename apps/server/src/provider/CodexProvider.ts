@@ -15,6 +15,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Types from "effect/Types";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -593,10 +594,15 @@ const requestAllCodexModels = Effect.fn("requestAllCodexModels")(function* (
 });
 
 const decodeCodexModelsCacheStamp = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ fetched_at: Schema.String })),
+  Schema.fromJsonString(
+    Schema.Struct({
+      fetched_at: Schema.String,
+      etag: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
 );
 
-const readCodexModelsCacheFetchedAt = Effect.fn("readCodexModelsCacheFetchedAt")(function* (
+const readCodexModelsCacheStamp = Effect.fn("readCodexModelsCacheStamp")(function* (
   codexHome: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -605,8 +611,13 @@ const readCodexModelsCacheFetchedAt = Effect.fn("readCodexModelsCacheFetchedAt")
     .readFileString(path.join(codexHome, "models_cache.json"))
     .pipe(Effect.option);
   return Option.flatMap(text, decodeCodexModelsCacheStamp).pipe(
-    Option.flatMap((stamp) => DateTime.make(stamp.fetched_at)),
-    Option.match({ onNone: () => Number.NaN, onSome: DateTime.toEpochMillis }),
+    Option.flatMap((stamp) =>
+      Option.map(DateTime.make(stamp.fetched_at), (time) => ({
+        fetchedAtMs: DateTime.toEpochMillis(time),
+        etag: stamp.etag,
+      })),
+    ),
+    Option.getOrUndefined,
   );
 });
 
@@ -627,8 +638,59 @@ const withCodexDiscoveryDeadline = Effect.fnUntraced(function* <A, E, R>(
  * Every Codex client on the machine shares that file, and the backend tailors
  * the catalog to each client's originator: the plain CLI does not get Sol
  * Ultrafast. App-server refreshes the catalog online at startup, so wait until
- * a write newer than this process's spawn lands, then list again.
+ * a write newer than this process's spawn lands.
  */
+const waitForCodexCatalogRefresh = (
+  codexHome: string,
+  spawnedAtMs: number,
+  deadlineMs = Infinity,
+  expectedEtag?: string,
+) =>
+  withCodexDiscoveryDeadline(
+    readCodexModelsCacheStamp(codexHome).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced(CODEX_CATALOG_REFRESH_POLL),
+        until: (stamp) =>
+          stamp !== undefined &&
+          stamp.fetchedAtMs >= spawnedAtMs &&
+          (expectedEtag === undefined || stamp.etag === expectedEtag),
+      }),
+    ),
+    deadlineMs,
+    CODEX_CATALOG_REFRESH_TIMEOUT_MS,
+  );
+
+export const makeCodexCatalogReady = Effect.fn("makeCodexCatalogReady")(function* (
+  codexHome: string,
+  spawnedAtMs: number,
+  refresh: Effect.Effect<void>,
+) {
+  const permit = yield* Semaphore.make(1);
+  let started = false;
+  let etag: string | undefined;
+  return permit.withPermit(
+    Effect.gen(function* () {
+      const stamp = yield* started
+        ? readCodexModelsCacheStamp(codexHome)
+        : waitForCodexCatalogRefresh(codexHome, spawnedAtMs);
+      started = true;
+      if (!stamp?.etag) return;
+      // Codex 新建会话时会重读共享缓存，其他客户端写入的模型指令可能不同。
+      if (etag && etag !== stamp.etag) {
+        const startedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
+        // 已恢复本实例的目录就可以启动会话，无需等待插件、额度等其余探测。
+        const refreshed = yield* Effect.raceFirst(
+          refresh.pipe(Effect.andThen(readCodexModelsCacheStamp(codexHome))),
+          waitForCodexCatalogRefresh(codexHome, startedAtMs, Infinity, etag),
+        );
+        if (refreshed?.etag && refreshed.fetchedAtMs >= startedAtMs) etag = refreshed.etag;
+        return;
+      }
+      etag = stamp.etag;
+    }),
+  );
+});
+
 const requestCodexChatGptModels = Effect.fn("requestCodexChatGptModels")(function* (input: {
   readonly client: CodexClient.CodexAppServerClient["Service"];
   readonly codexHome: string;
@@ -640,15 +702,10 @@ const requestCodexChatGptModels = Effect.fn("requestCodexChatGptModels")(functio
     input.deadlineMs,
   );
   if (models === undefined) return undefined;
-  const refreshed = yield* withCodexDiscoveryDeadline(
-    readCodexModelsCacheFetchedAt(input.codexHome).pipe(
-      Effect.repeat({
-        schedule: Schedule.spaced(CODEX_CATALOG_REFRESH_POLL),
-        until: (fetchedAtMs) => fetchedAtMs >= input.spawnedAtMs,
-      }),
-    ),
+  const refreshed = yield* waitForCodexCatalogRefresh(
+    input.codexHome,
+    input.spawnedAtMs,
     input.deadlineMs,
-    CODEX_CATALOG_REFRESH_TIMEOUT_MS,
   );
   if (refreshed === undefined) {
     yield* Effect.logWarning(

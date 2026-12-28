@@ -23,6 +23,8 @@ export interface ManagedServerProvider {
   readonly getSnapshot: Effect.Effect<ServerProvider>;
   /** True while getSnapshot still returns the placeholder from before the first completed check. */
   readonly isAwaitingFirstCheck?: Effect.Effect<boolean>;
+  /** Wait for the initial background probe to finish without starting another probe. */
+  readonly awaitFirstCheck?: Effect.Effect<void>;
   readonly refresh: Effect.Effect<ServerProvider>;
   /** `fresh` marks a user's refresh, which skips a provider's own limit on how often it reads. */
   readonly refreshUsage?: (options?: {

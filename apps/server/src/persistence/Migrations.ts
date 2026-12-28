@@ -19,6 +19,24 @@ import {
   reconcileV2PreviewMigration,
 } from "./reconcileV2PreviewMigration.ts";
 
+const collaborationEntries = [
+  [187, "Collaboration", () => import("./Migrations/187_Collaboration.ts")],
+  [188, "CollaborationDirectory", () => import("./Migrations/188_CollaborationDirectory.ts")],
+  [
+    189,
+    "CollaborationModelSelection",
+    () => import("./Migrations/189_CollaborationModelSelection.ts"),
+  ],
+  [190, "CollaborationThreads", () => import("./Migrations/190_CollaborationThreads.ts")],
+  [191, "CollaborationAvatars", () => import("./Migrations/191_CollaborationAvatars.ts")],
+  [192, "CollaborationPlans", () => import("./Migrations/192_CollaborationPlans.ts")],
+  [193, "CollaborationUpdates", () => import("./Migrations/193_CollaborationUpdates.ts")],
+  [194, "CollaborationPeople", () => import("./Migrations/194_CollaborationPeople.ts")],
+  [195, "CollaborationEvidence", () => import("./Migrations/195_CollaborationEvidence.ts")],
+  [196, "CollaborationRecovery", () => import("./Migrations/196_CollaborationRecovery.ts")],
+  [197, "CollaborationWorkspace", () => import("./Migrations/197_CollaborationWorkspace.ts")],
+] as const;
+
 const migrationEntries = [
   [1, "OrchestrationEvents", () => import("./Migrations/001_OrchestrationEvents.ts")],
   [
@@ -531,21 +549,41 @@ const migrationEntries = [
   ],
   [185, "FewerEventIndexWrites", () => import("./Migrations/185_FewerEventIndexWrites.ts")],
   [186, "ResumingMessageIndex", () => import("./Migrations/186_ResumingMessageIndex.ts")],
+  ...collaborationEntries,
   [
-    187,
+    198,
     "RunningNativeSubagentIndex",
-    () => import("./Migrations/187_RunningNativeSubagentIndex.ts"),
+    () => import("./Migrations/198_RunningNativeSubagentIndex.ts"),
   ],
   [
-    188,
+    199,
     "RefreshMultilineInlineCodeSearchText",
-    () => import("./Migrations/188_RefreshMultilineInlineCodeSearchText.ts"),
+    () => import("./Migrations/199_RefreshMultilineInlineCodeSearchText.ts"),
   ],
   [
-    189,
+    200,
     "SharedSessionSubagentIndexes",
-    () => import("./Migrations/189_SharedSessionSubagentIndexes.ts"),
+    () => import("./Migrations/200_SharedSessionSubagentIndexes.ts"),
   ],
+  [201, "CollaborationProfileTags", () => import("./Migrations/201_CollaborationProfileTags.ts")],
+  [202, "CollaborationGlobalRooms", () => import("./Migrations/202_CollaborationGlobalRooms.ts")],
+  [
+    203,
+    "CollaborationProjectRelays",
+    () => import("./Migrations/203_CollaborationProjectRelays.ts"),
+  ],
+  [
+    204,
+    "CollaborationRoomOrganization",
+    () => import("./Migrations/204_CollaborationRoomOrganization.ts"),
+  ],
+  [
+    205,
+    "CollaborationMessageHistory",
+    () => import("./Migrations/205_CollaborationMessageHistory.ts"),
+  ],
+  [206, "CollaborationRoomLinks", () => import("./Migrations/206_CollaborationRoomLinks.ts")],
+  [207, "CollaborationDeliveries", () => import("./Migrations/207_CollaborationDeliveries.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -553,7 +591,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 130, 133, 134, 139, 149, 153,
-  161, 163, 165, 168, 181, 184, 185, 186, 188,
+  161, 163, 165, 168, 181, 184, 185, 186, 199,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
@@ -653,8 +691,22 @@ export function checkMigrationHistory(
         "Cannot upgrade V2 preview with unexpected later migrations. Start the build that wrote this database.",
     };
   }
-  const latest = history.at(-1)?.id ?? 0;
-  const names = new Map(history.map(({ id, name }) => [id, name]));
+  // 仅接受连续且逐项同名的官方 187–189 前缀，混用两套历史仍由原生校验拒绝。
+  const tail = history.filter(({ id }) => id >= 187);
+  const upstream =
+    throughId >= 187 &&
+    tail.length > 0 &&
+    tail.length <= 3 &&
+    tail.every(
+      ({ id, name }, i) =>
+        id === 187 + i && manifestNames.get(id + collaborationEntries.length) === name,
+    );
+  if (upstream && throughId < tail.at(-1)!.id + collaborationEntries.length) {
+    return { reason: "Cannot split the upstream migration history across two numbering schemes." };
+  }
+  const common = upstream ? history.slice(0, -tail.length) : history;
+  const latest = upstream ? 186 : (common.at(-1)?.id ?? 0);
+  const names = new Map(common.map(({ id, name }) => [id, name]));
   for (const [id, name] of migrationManifest) {
     if (id < FIRST_V2_MIGRATION_ID || id > latest || id > throughId) continue;
     const actual = names.get(id);
@@ -664,7 +716,7 @@ export function checkMigrationHistory(
       };
     }
   }
-  return { history, latest, preview: history !== recorded };
+  return { history: common, latest, preview: history !== recorded, upstream };
 }
 
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
@@ -672,7 +724,7 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false };
+  if (tables.length === 0) return { latest: 0, preview: false, upstream: false };
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -689,7 +741,7 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
-  return { latest: result.latest, preview: result.preview };
+  return { latest: result.latest, preview: result.preview, upstream: result.upstream };
 });
 
 export const isDatabaseBusy = (cause: unknown) =>
@@ -715,6 +767,25 @@ export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
   );
 });
 
+// 一次事务完成迁移记录移位和协作表初始化，保留官方记录的名称、时间和已完成的索引。
+const reconcileUpstream = Effect.fn("reconcileUpstream")(function* (throughId?: number) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      if (!(yield* checkMigrations(throughId)).upstream) return [];
+      yield* sql`UPDATE effect_sql_migrations SET migration_id=migration_id+${collaborationEntries.length}
+      WHERE migration_id BETWEEN 187 AND 189`;
+      const executed: Array<readonly [number, string]> = [];
+      for (const [id, name, load] of collaborationEntries) {
+        yield* (yield* Effect.promise(load)).default;
+        yield* sql`INSERT INTO effect_sql_migrations(migration_id,name) VALUES(${id},${name})`;
+        executed.push([id, name]);
+      }
+      return executed;
+    }),
+  );
+});
+
 const run = Migrator.make({});
 
 export interface RunMigrationsOptions {
@@ -725,19 +796,26 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-  const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
+  const { latest, preview, upstream } = yield* checkMigrations(toMigrationInclusive);
   // The desktop waits past its readiness budget until the finished line follows this one.
-  if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
+  if (preview || latest < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   }
-  const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
+  const reconciled = preview
+    ? yield* reconcileV2PreviewMigration()
+    : upstream
+      ? yield* reconcileUpstream(toMigrationInclusive)
+      : [];
+  const latestRecordedId = upstream
+    ? (yield* checkMigrations(toMigrationInclusive)).latest
+    : latest;
   const pending = migrationEntries.filter(
     ([id]) =>
       id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
   );
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
-  const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
+  const executedMigrations: Array<readonly [id: number, name: string]> = [...reconciled];
   yield* Effect.gen(function* () {
     const prefetch =
       latestRecordedId > 0 &&

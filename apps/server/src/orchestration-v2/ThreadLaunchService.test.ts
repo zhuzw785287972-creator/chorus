@@ -15,6 +15,7 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { ManagedThread } from "../collaboration/managed.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -793,6 +794,32 @@ const launchInExistingTaskFolder = <E>(
       }).pipe(Effect.provide(fixture.layer));
     }),
   );
+
+it.live("keeps the branch chosen for an existing collaboration checkout", () =>
+  launchInExistingTaskFolder("launch-room-", ({ projectPath, branch, current }) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threadId = ThreadId.make("collab-room-employee");
+      yield* launches
+        .launch({
+          ...launchInput({
+            command: "launch:room",
+            message: "Read only",
+            workspace: { type: "existing_worktree", worktreePath: projectPath, branch },
+          }),
+          threadId,
+          createdBy: "agent",
+          creationSource: "server",
+          runtimeMode: "approval-required",
+        })
+        .pipe(Effect.provideService(ManagedThread, threadId));
+      const settled = yield* preparationSettled(threadId);
+      assert.equal(settled.thread.worktreePath, projectPath);
+      assert.equal(settled.thread.branch, branch);
+      assert.equal(yield* current(projectPath), branch);
+    }),
+  ),
+);
 
 it.live("an existing task folder moves every checkout and its threads to the new branch", () =>
   launchInExistingTaskFolder("launch-existing-folder-", ({ projectPath, api, branch, current }) =>

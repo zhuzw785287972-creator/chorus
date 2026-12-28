@@ -78,8 +78,16 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
 ]);
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
+    enabled: true,
+    driverKind: instanceId === providerInstanceId ? "codex" : "cursor",
     snapshot: {
       getSnapshot: Effect.succeed({
+        instanceId,
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "unknown" },
+        ...(instanceId === grokInstanceId ? { collaborationAccess: "brief" } : {}),
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
       } as ServerProvider),
     },
@@ -176,6 +184,26 @@ const layerWithPolicy = (
   );
 
 const layerTest = layerWithPolicy();
+
+it.effect("managed threads require declared isolation even for a familiar provider name", () =>
+  Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const thread = {
+      ...makeThread({ now: yield* DateTime.now, worktreePath: "/worktrees/selected-room" }),
+      id: ThreadId.make("collab-runtime-policy"),
+    };
+    const denied = yield* policy.resolve({ thread, modelSelection }).pipe(Effect.flip);
+    assert.instanceOf(denied, RuntimePolicy.RuntimePolicyResolveError);
+    const allowed = yield* policy.resolve({
+      thread,
+      modelSelection: { ...modelSelection, instanceId: grokInstanceId },
+    });
+    assert.equal(allowed.cwd, "/worktrees/selected-room");
+    assert.equal(allowed.runtimeMode, "approval-required");
+    assert.equal(allowed.approvalPolicy, "never");
+    assert.deepEqual(allowed.sandboxPolicy, { type: "readOnly", networkAccess: false });
+  }).pipe(Effect.provide(layerTest)),
+);
 
 // The real folder resolution over a recorded task folder, for a project that tracks `/tracked/api`.
 const layerTaskFolderDb = seededProjectStoreLayer([{ name: "api", path: "/tracked/api" }]);

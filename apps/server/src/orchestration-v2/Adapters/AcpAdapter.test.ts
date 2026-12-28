@@ -562,6 +562,40 @@ describe("acpToolCallDiffPatch", () => {
 });
 
 describe("AcpAdapter", () => {
+  it.effect.each([true, false])(
+    "only attributes fresh context samples to opted-in prompts (%s)",
+    (enabled) =>
+      Effect.gen(function* () {
+        let ordinal = 0;
+        const acp = yield* openAcpHarness({
+          flavor: { reportsPromptContext: enabled },
+          runtime: {
+            onPrompt: Effect.fn("sampleContext")(function* (_payload, _options, ctrl) {
+              if (++ordinal === 1)
+                yield* ctrl.emitSessionUpdate({
+                  sessionUpdate: "usage_update",
+                  used: 321,
+                  size: 8192,
+                });
+              return END_TURN;
+            }),
+          },
+        });
+        const sample = Effect.fn("readContext")(function* (text: string) {
+          const { turn } = yield* acp.thread.turn(text);
+          const id = yield* turn.providerTurnId;
+          return acp
+            .eventsOf("provider_turn.updated")
+            .find((e) => e.providerTurn.id === id && e.providerTurn.status === "completed")!
+            .providerTurn.tokenUsage;
+        });
+        const first = yield* sample("first");
+        assert.equal(first?.usedTokens, enabled ? 321 : undefined);
+        assert.equal(first?.maxTokens, enabled ? 8192 : undefined);
+        assert.isUndefined(yield* sample("no usage"));
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("reports per-turn usage unavailable on a continuation turn that never prompts", () =>
     Effect.gen(function* () {
       let promptOrdinal = 0;

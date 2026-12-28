@@ -109,6 +109,65 @@ function nativeThreadCreated(projectId: ProjectId, threadId: ThreadId) {
   );
 }
 
+it.effect("protects collaboration rooms before removing any native threads", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const projectId = ProjectId.make("project:collaboration");
+    const threadId = ThreadId.make("thread:collaboration");
+    const commandId = CommandId.make("command:remove-collaboration");
+    yield* seedProject(projectId);
+    yield* sql`INSERT INTO collaboration_rooms(id, project_id, title)
+      VALUES ('protected', ${projectId}, '讨论')`;
+    const service = yield* ProjectService.make;
+    const sink = yield* EventSink.EventSinkV2;
+    yield* sink.write({ events: [nativeThreadCreated(projectId, threadId)] });
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    for (const [archived, deleted] of [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+    ] as const) {
+      yield* sql`UPDATE collaboration_rooms SET archived=${archived}, deleted=${deleted} WHERE id='protected'`;
+      const error = yield* Effect.flip(service.delete({ commandId, projectId, force: true }));
+      assert.equal(error._tag, "ProjectInvalidError");
+      assert.isTrue(Option.isSome(yield* service.getById(projectId)));
+      assert.isNull((yield* projections.getThreadProjection(threadId)).thread.deletedAt);
+    }
+    const emptyId = ProjectId.make("project:empty");
+    yield* seedProject(emptyId);
+    yield* service.delete({
+      projectId: emptyId,
+      commandId: CommandId.make("command:remove-empty"),
+    });
+    assert.isTrue(Option.isNone(yield* service.getById(emptyId)));
+  }).pipe(Effect.provide(layerServices.pipe(Layer.provideMerge(layerDatabase)))),
+);
+
+it.effect("rechecks for a new room inside the project removal transaction", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const projectId = ProjectId.make("project:concurrent");
+    const commandId = CommandId.make("command:remove-concurrent");
+    yield* seedProject(projectId);
+    const sink = yield* EventSink.EventSinkV2;
+    const service = yield* ProjectService.make.pipe(
+      Effect.provideService(EventSink.EventSinkV2, {
+        ...sink,
+        commitProjectCommand: (input) =>
+          sql`INSERT INTO collaboration_rooms(id, project_id, title)
+            VALUES ('new-room', ${projectId}, '讨论')`.pipe(
+            Effect.orDie,
+            Effect.andThen(sink.commitProjectCommand(input)),
+          ),
+      }),
+    );
+    const error = yield* Effect.flip(service.delete({ projectId, commandId, force: true }));
+    assert.equal(error._tag, "ProjectOperationError");
+    assert.isTrue(Option.isSome(yield* service.getById(projectId)));
+    assert.isEmpty(yield* sql`SELECT 1 FROM orchestration_events WHERE command_id=${commandId}`);
+  }).pipe(Effect.provide(layerServices.pipe(Layer.provideMerge(layerDatabase)))),
+);
+
 it.effect("retries a partial project deletion without repeating child events or cleanup", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

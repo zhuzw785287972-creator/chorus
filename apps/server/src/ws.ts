@@ -181,6 +181,9 @@ import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as Collaboration from "./collaboration/company.ts";
+import { readCollaborationUsage } from "./collaboration/usage.ts";
+import { searchRoomMessages } from "./collaboration/roomSearch.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -3462,6 +3465,10 @@ const layerWsRpc = (
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
+        const messageOwner =
+          currentSession.subject === "desktop-bootstrap"
+            ? currentSession.subject
+            : currentSessionId;
         const sql = yield* SqlClient.SqlClient;
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
         const intakeContext = yield* Effect.context<
@@ -3489,6 +3496,7 @@ const layerWsRpc = (
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+        const company = yield* Collaboration.Company;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
@@ -4084,6 +4092,15 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.setEnabled(input)),
             ),
+          [WS_METHODS.collaborationDelivery]: (input) => company.delivery(input, messageOwner),
+          [WS_METHODS.collaborationUsage]: (input) =>
+            readCollaborationUsage(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          [WS_METHODS.collaborationSearch]: (input) =>
+            searchRoomMessages(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          [WS_METHODS.collaborationSubscribe]: ({ room, window }) =>
+            company.subscribe(room, window, messageOwner),
+          [WS_METHODS.collaborationCommand]: (input) =>
+            company.command(input, currentSessionId, messageOwner),
           [WS_METHODS.homeWidgetsSubscribe]: (_input) => homeWidgets.subscribeList(),
           [WS_METHODS.homeWidgetsApplyEdits]: (input) =>
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(

@@ -130,6 +130,7 @@ export interface CursorAgentSdkOpenInput {
 
 export interface CursorAgentSdkSendInput<Error> {
   readonly message: string | SDKUserMessage;
+  readonly fullPrompt?: string;
   readonly options?: Omit<SendOptions, "onDelta" | "signal">;
   readonly startSignal?: AbortSignal;
   readonly onDelta?: (update: InteractionUpdate) => Effect.Effect<void, Error>;

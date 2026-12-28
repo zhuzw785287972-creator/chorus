@@ -1,3 +1,5 @@
+import * as ProjectReader from "../collaboration/projectReader.ts";
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
@@ -1771,6 +1773,7 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
+  servedToolkitRegistration(ProjectReader.Reader, ProjectReader.layer),
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,
@@ -1998,8 +2001,12 @@ const layerDeferredListing = McpServer.visibility(
     const exposure = yield* McpToolExposure.McpToolExposure;
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
-      if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+      const thread = Option.getOrUndefined(scope)?.thread?.threadId;
+      if (thread?.startsWith(workThreadPrefix))
+        return !thread.includes("-limited-") && Object.hasOwn(ProjectReader.Reader.tools, target);
+      if (Object.hasOwn(ProjectReader.Reader.tools, target)) return false;
+      if (method !== "tools/list") return true;
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
       if (
         providerSessionId !== undefined &&

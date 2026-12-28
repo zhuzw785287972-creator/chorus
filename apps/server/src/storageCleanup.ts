@@ -6,6 +6,7 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import { GitCommandError } from "@t3tools/contracts/git";
 import {
   OrchestrationV2AppThreadJson,
@@ -2400,6 +2401,9 @@ const make = Effect.gen(function* () {
             : noteFreed(shell, freedNames);
         });
         if (scratch) {
+          // 全局对话共用一个目录，个别原生线程闲置不代表会话已删除。
+          if (members.some((member) => member.id.startsWith(workThreadPrefix)))
+            return keep("folder belongs to a global conversation");
           const threadIds = group.map((member) => member.id);
           const blocked =
             (yield* scratchKeepReason(worktreePath, threadIds, settings, false)) ??

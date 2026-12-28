@@ -1,3 +1,4 @@
+import { deliveryText, hasPendingPrompt } from "../collaboration/managed.ts";
 import {
   CommandId,
   RunId,
@@ -2405,6 +2406,7 @@ export const layer: Layer.Layer<
         const missedRunIds = new Set(missedRuns.map((source) => source.id));
         return {
           sameNativeThread,
+          measuredContext: sameNativeThread && sameSelection ? measuredContext : undefined,
           handoffUsage,
           deliveredItemIds,
           isCovered,
@@ -3637,7 +3639,26 @@ export const layer: Layer.Layer<
           const prompted = context !== "" || missedAttachments.length > 0;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           // A resume has no text of its own; any other start may have steers joined to it.
-          const ownText = turnInput.resume ? userText : turnInput.message.text;
+          const ownText = turnInput.resume
+            ? userText
+            : carriesPendingContext ||
+                prompted ||
+                compact ||
+                slashCommand ||
+                run.freshContext ||
+                resumeFellBack ||
+                attempt.attemptOrdinal !== 1 ||
+                retryHandoff.handoffs.length > 0 ||
+                run.contextHandoffId
+              ? turnInput.message.text
+              : deliveryText(
+                  providerMessage.id,
+                  turnInput.message.text,
+                  targetThread.id,
+                  targetThread.nativeThreadRef?.nativeId,
+                  run.ordinal,
+                  handoffContext.measuredContext,
+                );
           const requestText =
             turnInput.resume && prompted && ownText === "" ? RESUME_PROMPT : ownText;
           const text = slashCommand ? ownText : withInlineContext(context, requestText);
@@ -3708,6 +3729,9 @@ export const layer: Layer.Layer<
                       ? {}
                       : { attachments: [...missedAttachments, ...turnInput.message.attachments] }),
                   },
+                  ...(!turnInput.resume && !prompted && ownText !== turnInput.message.text
+                    ? { fullPrompt: turnInput.message.text }
+                    : {}),
                   ...(text === ownText
                     ? {}
                     : { inlineContextLength: text.length - ownText.length }),
@@ -3906,9 +3930,10 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      const deliverySession =
+        carriesPendingContext || hasPendingPrompt(providerMessage.id)
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       // Read last, so a steer edited or cancelled during startup is not sent as it was.
       const alone = { steers: [], promptText: userText, attachments: promptAttachments };
       const prompt =

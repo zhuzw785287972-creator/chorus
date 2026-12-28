@@ -1,3 +1,4 @@
+import { createLocalFileStore } from "./localFileStore";
 import { readStoredComposerDrafts, useComposerDraftStore } from "../composerDraftStore";
 import { usePromptStashStore } from "../promptStashStore";
 
@@ -14,44 +15,7 @@ interface StoredRecording {
   readonly savedAt: number;
 }
 
-let database: Promise<IDBDatabase> | undefined;
-
-function openDatabase() {
-  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DATABASE_NAME, 1);
-    request.addEventListener("upgradeneeded", () => {
-      request.result.createObjectStore(STORE_NAME);
-    });
-    request.addEventListener("success", () => {
-      const db = request.result;
-      const forget = () => {
-        database = undefined;
-        db.close();
-      };
-      db.addEventListener("close", forget);
-      db.addEventListener("versionchange", forget);
-      resolve(db);
-    });
-    request.addEventListener("error", () => {
-      database = undefined;
-      reject(request.error);
-    });
-  }));
-}
-
-async function withStore<A>(
-  mode: IDBTransactionMode,
-  use: (store: IDBObjectStore) => IDBRequest<A> | void,
-): Promise<A | undefined> {
-  const transaction = (await openDatabase()).transaction(STORE_NAME, mode);
-  const request = use(transaction.objectStore(STORE_NAME));
-  await new Promise<void>((resolve, reject) => {
-    transaction.addEventListener("complete", () => resolve());
-    transaction.addEventListener("abort", () => reject(transaction.error));
-    transaction.addEventListener("error", () => reject(transaction.error));
-  });
-  return request?.result;
-}
+const withStore = createLocalFileStore(DATABASE_NAME, STORE_NAME);
 
 function referencedRecordingNames(): Set<string> {
   const names = new Set<string>();

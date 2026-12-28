@@ -708,6 +708,8 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     readonly compatibility?: CodexAdapter.CodexAdapterOptions["compatibility"];
     readonly onUsageLimits?: CodexAdapter.CodexAdapterOptions["onUsageLimits"];
     readonly models?: CodexAdapter.CodexAdapterOptions["models"];
+    readonly usageLogin?: CodexAdapter.CodexAdapterOptions["usageLogin"];
+    readonly refreshCatalog?: Effect.Effect<void>;
     readonly sampleUsage?: CodexAdapter.CodexAdapterOptions["sampleUsage"];
     readonly promptSuggestions?: Effect.Effect<boolean>;
     readonly backgroundCompaction?: Effect.Effect<boolean>;
@@ -743,6 +745,8 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     ...(options.compatibility === undefined ? {} : { compatibility: options.compatibility }),
     ...(options.onUsageLimits === undefined ? {} : { onUsageLimits: options.onUsageLimits }),
     ...(options.models === undefined ? {} : { models: options.models }),
+    ...(options.usageLogin === undefined ? {} : { usageLogin: options.usageLogin }),
+    ...(options.refreshCatalog === undefined ? {} : { refreshCatalog: options.refreshCatalog }),
     digest: yield* Digest.Digest,
     fileSystem: yield* FileSystem.FileSystem,
     idAllocator: yield* IdAllocator.IdAllocatorV2,
@@ -1932,6 +1936,277 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         const methods = controller.requests().map((request) => request.method);
         assert.isBelow(methods.indexOf("thread/inject_items"), methods.indexOf("turn/start"));
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["collab-room-limited-read", "collab-room-project", "regular-workspace"])(
+    "matches tool instructions to native session access for %s",
+    (target) =>
+      Effect.gen(function* () {
+        const scenario = "permissions-" + target;
+        const threadId = ThreadId.make(target);
+        const { harness, controller } = yield* openCodexHarness({
+          scenario,
+          ensureThread: false,
+          client: {
+            userAgent: "T3 Code/0.180.0-alpha.5.1",
+            onRequest: (method, _params, _controller, defaultHandle) =>
+              method === "plugin/installed"
+                ? Effect.succeed({ marketplaces: [] })
+                : defaultHandle(),
+          },
+        });
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-codex-mcp"),
+          threadId,
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer fixture",
+          browserToolsAvailable: true,
+        });
+        const thread = yield* harness.ensureThread({
+          threadId,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        });
+        yield* thread.turn("First request");
+        yield* thread.turn("One follow-up");
+        yield* thread.resume();
+        const loads = controller
+          .requests()
+          .filter((r) => r.method === "thread/start" || r.method === "thread/resume");
+        assert.deepEqual(
+          loads.map((r) => r.method),
+          ["thread/start", "thread/resume"],
+        );
+        const { config } = loads[0]!.params as { config: Record<string, unknown> };
+        const turns = controller.requests().filter((r) => r.method === "turn/start");
+        assert.lengthOf(turns, 2);
+        const ordinary = target === "regular-workspace";
+        const limited = target === "collab-room-limited-read";
+        assert.lengthOf(
+          controller.requests().filter((r) => r.method === "plugin/installed"),
+          ordinary || limited ? 0 : 1,
+        );
+        for (const load of loads) {
+          const overrides = (load.params as { config: Record<string, unknown> }).config;
+          assert.equal(overrides["skills.include_instructions"], limited ? false : undefined);
+          assert.equal(
+            overrides["skills.catalog_layout"],
+            ordinary || limited ? undefined : "descriptions_and_names",
+          );
+          assert.equal(
+            overrides["features.pathless_host_skills"],
+            ordinary || limited ? undefined : true,
+          );
+          for (const name of [
+            "features.multi_agent",
+            "features.multi_agent_v2",
+            "agents.enabled",
+          ]) {
+            if (ordinary) assert.notProperty(overrides, name);
+            else assert.equal(overrides[name], false, name);
+          }
+        }
+        for (const turn of turns) {
+          const { additionalContext } = turn.params as {
+            additionalContext?: Record<string, { value: string }>;
+          };
+          const keys = Object.keys(additionalContext ?? {});
+          assert.equal(
+            keys.some((k) => k.startsWith("t3_code_orchestration_")),
+            ordinary,
+          );
+          assert.equal(keys.includes("t3_code_tools"), ordinary);
+          const runtime = additionalContext?.t3_code_runtime?.value ?? "";
+          assert.include(runtime, "<runtime_info>");
+          assert.equal(runtime.includes("<pull_request_linking>"), ordinary);
+        }
+        if (ordinary) {
+          assert.isDefined(config["mcp_servers.t3-code-direct"]);
+          return;
+        }
+        assert.notProperty(config, "mcp_servers.t3-code-direct");
+        if (target === "collab-room-limited-read")
+          assert.notProperty(config, "mcp_servers.t3-code");
+        else
+          assert.deepInclude(config["mcp_servers.t3-code"], {
+            enabled_tools: ["collaboration_files", "collaboration_read"],
+          });
+        for (const key of ["features.shell_tool", "features.apps"])
+          assert.equal(config[key], false, key);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    { name: "older", userAgent: "T3 Code/0.175.0", config: {} },
+    {
+      name: "paths",
+      userAgent: "T3 Code/0.180.0",
+      config: { features: { pathless_host_skills: false } },
+    },
+    {
+      name: "layout",
+      userAgent: "T3 Code/0.180.0",
+      config: { skills: { catalog_layout: "descriptions" } },
+    },
+    {
+      name: "hidden",
+      userAgent: "T3 Code/0.180.0",
+      config: { skills: { include_instructions: false } },
+    },
+  ])("keeps Codex skill defaults for $name", ({ name, userAgent, config }) =>
+    Effect.gen(function* () {
+      const { harness, controller } = yield* openCodexHarness({
+        scenario: "skills-" + name,
+        ensureThread: false,
+        client: {
+          userAgent,
+          onRequest: (method, _params, _controller, defaultHandle) =>
+            method === "config/read" ? Effect.succeed({ config, origins: {} }) : defaultHandle(),
+        },
+      });
+      yield* harness.ensureThread({
+        threadId: ThreadId.make("collab-room-project"),
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+      });
+      const start = controller.requests().find((request) => request.method === "thread/start");
+      const overrides = (start!.params as { config: Record<string, unknown> }).config;
+      assert.notProperty(overrides, "skills.include_instructions");
+      assert.notProperty(overrides, "skills.catalog_layout");
+      assert.notProperty(overrides, "features.pathless_host_skills");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("waits for the first ChatGPT catalog once before loading collaboration threads", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const cache = (yield* Path.Path).join(home, "models_cache.json");
+      yield* fs.writeFileString(cache, JSON.stringify({ fetched_at: "1969-12-31T23:59:59Z" }));
+      const stamp = (etag: string) =>
+        fs
+          .writeFileString(cache, JSON.stringify({ fetched_at: "2026-12-28T00:00:00Z", etag }))
+          .pipe(Effect.orDie);
+      let refreshes = 0;
+      const { harness, controller } = yield* openCodexHarness({
+        scenario: "catalog-refresh",
+        refreshCatalog: Effect.suspend(() => {
+          refreshes++;
+          return stamp("updated");
+        }),
+        ensureThread: false,
+        usageLogin: () => ({ account: "fixture" }),
+        client: { codexHome: home },
+      });
+      const load = harness.ensureThread({
+        threadId: ThreadId.make("collab-room-limited-read"),
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+      });
+      const pending = yield* load.pipe(Effect.forkChild);
+      yield* TestClock.adjust("200 millis");
+      assert.isFalse(controller.requests().some((r) => r.method === "thread/start"));
+      yield* stamp("original");
+      yield* TestClock.adjust("200 millis");
+      const thread = yield* Fiber.join(pending);
+      yield* thread.resume();
+      assert.equal(refreshes, 0);
+      yield* stamp("other-client");
+      yield* thread.turn("Continue the loaded thread");
+      assert.equal(refreshes, 0);
+      yield* harness.ensureThread({
+        threadId: ThreadId.make("collab-room-limited-next"),
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+      });
+      assert.equal(refreshes, 1);
+      yield* thread.resume();
+      yield* fs.remove(cache);
+      yield* thread.resume();
+      assert.equal(refreshes, 1);
+      assert.lengthOf(
+        controller.requests().filter((r) => r.method === "thread/start"),
+        2,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "starts the next collaboration thread once its catalog returns, before unrelated discovery finishes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = "/test-codex";
+        const cache = (yield* Path.Path).join(home, "models_cache.json");
+        const stamp = (etag: string, fetched_at = "2026-12-28T00:00:00Z") =>
+          JSON.stringify({ fetched_at, etag });
+        let catalog = stamp("original");
+        const probing = yield* Deferred.make<void>();
+        const { harness, controller } = yield* openCodexHarness({
+          scenario: "catalog-early",
+          refreshCatalog: Deferred.succeed(probing, undefined).pipe(Effect.andThen(Effect.never)),
+          ensureThread: false,
+          usageLogin: () => ({ account: "fixture" }),
+          client: { codexHome: home },
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            readFileString: (path, encoding) =>
+              path === cache ? Effect.sync(() => catalog) : fs.readFileString(path, encoding),
+          }),
+        );
+        const load = (id: string) =>
+          harness.ensureThread({
+            threadId: ThreadId.make("collab-room-limited-" + id),
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+          });
+        const starts = () => controller.requests().filter((r) => r.method === "thread/start");
+        yield* load("first");
+        catalog = stamp("other-client");
+        const pending = yield* load("second").pipe(Effect.forkChild);
+        yield* Deferred.await(probing);
+        yield* TestClock.adjust("200 millis");
+        assert.lengthOf(starts(), 1);
+        catalog = stamp("original", "1969-12-31T23:59:59Z");
+        yield* TestClock.adjust("200 millis");
+        assert.lengthOf(starts(), 1);
+        catalog = stamp("original");
+        yield* TestClock.adjust("300 millis");
+        assert.lengthOf(starts(), 2);
+        yield* Fiber.join(pending);
+        yield* load("third");
+        assert.lengthOf(starts(), 3);
+        catalog = stamp("other-client");
+        const timeout = yield* load("timeout").pipe(Effect.forkChild);
+        yield* TestClock.adjust("4 seconds");
+        yield* Fiber.join(timeout);
+        assert.lengthOf(starts(), 4);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("falls back when the ChatGPT catalog never arrives", () =>
+    Effect.gen(function* () {
+      const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const { harness } = yield* openCodexHarness({
+        scenario: "catalog-timeout",
+        ensureThread: false,
+        usageLogin: () => ({ account: "fixture" }),
+        client: { codexHome: home },
+      });
+      const pending = yield* harness
+        .ensureThread({
+          threadId: ThreadId.make("collab-room-limited-read"),
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        })
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("4 seconds");
+      const thread = yield* Fiber.join(pending);
+      yield* thread.resume();
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("adds session MCP servers, stdio thread ids, user MCP servers and skill switches", () =>

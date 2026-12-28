@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import { GitCommandError } from "@t3tools/contracts/git";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -3135,17 +3136,25 @@ describe("storage cleanup reports and local file policies", () => {
       scheduled: true,
       reason: "Thread has a scheduled task",
     },
+    {
+      name: "a global conversation",
+      policy: "tracked-changes",
+      threadId: workThreadPrefix + "room-1",
+      reason: "Folder belongs to a global conversation",
+    },
   ] as const)(
     "keeps an idle No project thread's scratch folder with $name",
     ({
       policy,
       repository,
       scheduled,
+      threadId,
       reason,
     }: {
       readonly policy?: WorktreeKeepWhen;
       readonly repository?: string;
       readonly scheduled?: boolean;
+      readonly threadId?: string;
       readonly reason: string;
     }) =>
       runCleanupTest(
@@ -3168,7 +3177,12 @@ describe("storage cleanup reports and local file policies", () => {
           if (policy !== undefined) fixture.setPolicy(policy);
           if (scheduled) fixture.setScheduledThreadIds(["thread-1"]);
           fixture.setThreads([
-            shell({ worktreePath: folder, settledAt: at(-20 * DAY_MS), status: "completed" }),
+            shell({
+              id: ThreadId.make(threadId ?? "thread-1"),
+              worktreePath: folder,
+              settledAt: at(-20 * DAY_MS),
+              status: "completed",
+            }),
           ]);
           const report = yield* fixture.service.runNow;
           expect(

@@ -1,3 +1,5 @@
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
+import { teamHome } from "../../collaboration/mode.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import {
   recordCodexSteers,
@@ -37,6 +39,7 @@ import {
   buildCodexInitializeParams,
   codexAppServerEnvironment,
   codexDefaultReasoningEffortOverride,
+  makeCodexCatalogReady,
   makeCodexPluginSkillsReady,
   resolveCodexAppServerArgs,
 } from "../../provider/CodexProvider.ts";
@@ -115,7 +118,7 @@ import {
   appendGeneratedImageEmbeds,
   generatedMediaEmbed,
 } from "@t3tools/shared/generatedImageMarkdown";
-import { parseSemver } from "@t3tools/shared/semver";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
@@ -191,7 +194,10 @@ import {
   shouldPersistProviderEvent,
 } from "../../provider/EventNdjsonLogger.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import { resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
+import {
+  CODEX_NO_NATIVE_SUBAGENTS,
+  resolveCodexLaunchArgs,
+} from "../../provider/codexLaunchArgs.ts";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
@@ -1018,6 +1024,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     readonly modelSelection: ModelSelection;
     readonly models?: ReadonlyArray<ServerProviderModel>;
     readonly hasT3Mcp?: boolean;
+    readonly runtimeOnly?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
@@ -1067,6 +1074,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
               nativeSubagents: input.subscriptionSharing !== true,
+              runtimeOnly: input.runtimeOnly === true,
               homeWidgets: input.homeWidgetsAvailable === true,
             },
           )
@@ -1919,23 +1927,43 @@ interface CodexMcpServerNames {
    * to compact at that limit, so a background start above it would never run.
    */
   readonly defaultCompactLimit: boolean;
+  readonly defaultSkillCatalog: boolean;
 }
 
 const NO_CODEX_MCP_SERVER_NAMES: CodexMcpServerNames = {
   stdio: [],
   all: [],
   defaultCompactLimit: false,
+  defaultSkillCatalog: false,
 };
 
 /** Names of the MCP servers in a `config/read` config. */
-function codexMcpServerNames(config: {
-  readonly mcp_servers?: unknown;
-  readonly model_auto_compact_token_limit?: number | null;
-}): CodexMcpServerNames {
+function codexMcpServerNames(
+  config: {
+    readonly mcp_servers?: unknown;
+    readonly model_auto_compact_token_limit?: number | null;
+    readonly skills?: unknown;
+    readonly features?: unknown;
+  },
+  supportsSkillCatalog: boolean,
+): CodexMcpServerNames {
   const defaultCompactLimit = config.model_auto_compact_token_limit == null;
+  const { skills, features } = config;
+  const defaultSkillCatalog =
+    supportsSkillCatalog &&
+    !(
+      skills &&
+      typeof skills === "object" &&
+      ("catalog_layout" in skills || "include_instructions" in skills)
+    ) &&
+    !(
+      features &&
+      typeof features === "object" &&
+      ("pathless_host_skills" in features || "host_skills_read" in features)
+    );
   const mcpServers = config.mcp_servers;
   if (mcpServers === null || typeof mcpServers !== "object")
-    return { ...NO_CODEX_MCP_SERVER_NAMES, defaultCompactLimit };
+    return { ...NO_CODEX_MCP_SERVER_NAMES, defaultCompactLimit, defaultSkillCatalog };
   // Codex splits config override keys on every dot.
   const entries = Object.entries(mcpServers).filter(
     ([name, server]) => !name.includes(".") && server !== null && typeof server === "object",
@@ -1955,6 +1983,7 @@ function codexMcpServerNames(config: {
     ),
     all: entries.map(([name]) => name),
     defaultCompactLimit,
+    defaultSkillCatalog,
   };
 }
 
@@ -1974,6 +2003,8 @@ function codexThreadRuntimeParams(input: {
   readonly config: Readonly<Record<string, Schema.Json>>;
 } {
   const { mcpSession, threadId } = input;
+  const collaboration = !!threadId?.startsWith(workThreadPrefix);
+  const limited = collaboration && threadId?.includes("-limited-");
   const t3Server =
     mcpSession === undefined
       ? undefined
@@ -1986,31 +2017,68 @@ function codexThreadRuntimeParams(input: {
   const mcpServerConfig: Record<string, Schema.Json> =
     t3Server === undefined
       ? {}
-      : {
-          // Override only T3's servers so launch-argument MCP servers survive;
-          // the user's servers go in the same way, one key each.
-          ...codexUserMcpServers(tools.servers, threadId, input.mcpServerNames),
-          [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
-            ...t3Server,
-            disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
-          },
-          // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
-          // keeps polling it. A second, direct-only registration makes it a plain tool call.
-          [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
-            ...t3Server,
-            http_headers: {
-              ...t3Server.http_headers,
-              [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
+      : collaboration
+        ? limited
+          ? {}
+          : {
+              [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
+                ...t3Server,
+                enabled_tools: ["collaboration_files", "collaboration_read"],
+              },
+            }
+        : {
+            // Override only T3's servers so launch-argument MCP servers survive;
+            // the user's servers go in the same way, one key each.
+            ...codexUserMcpServers(tools.servers, threadId, input.mcpServerNames),
+            [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
+              ...t3Server,
+              disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
             },
-            enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
-            omit_tools_from: ["code_mode", "deferred"],
-          },
-        };
+            // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
+            // keeps polling it. A second, direct-only registration makes it a plain tool call.
+            [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
+              ...t3Server,
+              http_headers: {
+                ...t3Server.http_headers,
+                [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
+              },
+              enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
+              omit_tools_from: ["code_mode", "deferred"],
+            },
+          };
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      // 快照会话只用已提供的材料。其他协作会话保持同一种目录格式，避免模型刷新后重发技能列表。
+      ...(collaboration && input.mcpServerNames?.defaultSkillCatalog
+        ? limited
+          ? { "skills.include_instructions": false }
+          : {
+              "skills.catalog_layout": "descriptions_and_names",
+              "features.pathless_host_skills": true,
+            }
+        : {}),
+      ...(teamHome || collaboration
+        ? {
+            "features.shell_tool": false,
+            "features.apps": false,
+            project_doc_max_bytes: 0,
+            "features.memories": false,
+            "features.hooks": false,
+            "features.codex_hooks": false,
+            // 由协作服务按授权派工，工作会话不再另开 Codex 子代理。
+            ...CODEX_NO_NATIVE_SUBAGENTS,
+            web_search: "disabled",
+            ...Object.fromEntries(
+              (input.mcpServerNames?.all ?? []).map((name) => [
+                `mcp_servers.${name}.enabled`,
+                false,
+              ]),
+            ),
+          }
+        : {}),
       ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
       ...(!input.backgroundCompaction
         ? {}
@@ -2535,6 +2603,7 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
     CodexAdapterOptions,
     | "onUsageLimits"
     | "usageLogin"
+    | "refreshCatalog"
     | "resolveRuntime"
     | "compatibility"
     | "models"
@@ -2605,6 +2674,7 @@ export interface CodexAdapterOptions {
   readonly clientFactory: CodexAppServerClientFactoryShape;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
   readonly usageLogin?: () => { readonly account: string };
+  readonly refreshCatalog?: Effect.Effect<void>;
   /** The provider's published models, read per turn for catalog defaults. */
   readonly models?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
   /** Enabled skills per workspace, shared with the driver's scan for the composer. */
@@ -2645,6 +2715,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         ),
       );
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
+  const pathService = yield* Path.Path;
   const continuationRequests = adapterOptions.continuationRequests;
   const skillNamesByCwd = adapterOptions.skillNamesByCwd ?? new Map<string, ReadonlySet<string>>();
   // Lets promotion find a loaded thread's skills without I/O.
@@ -2697,6 +2768,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     }),
                 ),
               );
+        const spawnedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
@@ -2706,6 +2778,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
         const pluginSkillsReady = yield* makeCodexPluginSkillsReady(client);
+        let catalogReady: Effect.Effect<void> = Effect.void;
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
         const additionalContextByThread = yield* Ref.make(
@@ -2717,6 +2790,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         let supportsRestartSteerReceipts = false;
         let supportsCompactionThreshold = false;
         let supportsMcpToolRefresh = false;
+        let supportsSkillCatalog = false;
         // Older Codex drops client developer messages during compaction but only resends additionalContext
         // when it changes. Restore after turn/completed: items injected mid-turn make the turn sample again.
         const restoreAdditionalContext = Effect.fn("CodexAdapter.restoreAdditionalContext")(
@@ -2773,13 +2847,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const timedOut = yield* Ref.get(initializeTimeout);
             if (timedOut !== undefined) return yield* timedOut;
 
-            const userAgent = yield* client
+            const initializedClient = yield* client
               .request("initialize", {
                 clientInfo: buildCodexInitializeParams().clientInfo,
                 capabilities: CODEX_CLIENT_CAPABILITIES,
               })
               .pipe(
-                Effect.map((response) => response.userAgent),
                 Effect.catchTags({
                   // Interruption can leave Codex initialized before the local flag is set.
                   CodexAppServerRequestError: (error) =>
@@ -2805,9 +2878,21 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   },
                 }),
               );
-            const version = userAgent && /\/(\S+)/u.exec(userAgent)?.[1];
+            if (initializedClient && usageLogin?.account) {
+              const ready = yield* makeCodexCatalogReady(
+                initializedClient.codexHome,
+                spawnedAtMs,
+                adapterOptions.refreshCatalog ?? Effect.void,
+              );
+              catalogReady = ready.pipe(
+                Effect.provideService(Path.Path, pathService),
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+              );
+            }
+            const version = initializedClient && /\/(\S+)/u.exec(initializedClient.userAgent)?.[1];
             const parsedVersion = version ? parseSemver(version) : null;
-            if (parsedVersion) {
+            if (version && parsedVersion) {
+              supportsSkillCatalog = compareSemverVersions(version, "0.180.0-alpha.5") >= 0;
               compactionKeepsAdditionalContext =
                 parsedVersion.major > 0 || parsedVersion.minor >= 171;
               supportsRestartSteerReceipts = parsedVersion.major > 0 || parsedVersion.minor >= 166;
@@ -2892,7 +2977,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 includeLayers: false,
               }),
             ),
-            Effect.map((response) => codexMcpServerNames(response.config)),
+            Effect.map((response) => codexMcpServerNames(response.config, supportsSkillCatalog)),
             Effect.catch(() =>
               Effect.logDebug("Codex config read failed.").pipe(
                 Effect.as(NO_CODEX_MCP_SERVER_NAMES),
@@ -2915,8 +3000,23 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           cwd: string | null | undefined,
           codexServers: CodexMcpServerNames,
         ) {
-          if (threadId === null) return undefined;
+          if (threadId?.startsWith(workThreadPrefix)) {
+            const limited = threadId.includes("-limited-");
+            yield* Effect.all(
+              [
+                catalogReady,
+                !limited && codexServers.defaultSkillCatalog ? pluginSkillsReady : Effect.void,
+              ],
+              { concurrency: "unbounded", discard: true },
+            );
+            if (limited) return undefined;
+          }
+          if (threadId === null || teamHome) return undefined;
           const session = yield* mcpSessions.read(threadId);
+          if (threadId.startsWith(workThreadPrefix))
+            return session
+              ? { ...session, tools: McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS }
+              : undefined;
           // Codex merges our entry into its own of that name, and one with both a command and a URL
           // fails the thread. Without its config, any name could clash.
           const clashes = (name: string) =>
@@ -9519,7 +9619,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 withAppServerDeadline("config/read"),
               );
             const configuredReasoningSummary = config?.model_reasoning_summary ?? undefined;
-            const mcpServerNames = config === undefined ? undefined : codexMcpServerNames(config);
+            const mcpServerNames =
+              config === undefined ? undefined : codexMcpServerNames(config, supportsSkillCatalog);
             const pinned = loadedConfig.get(threadId);
             const asyncCompaction = yield* backgroundCompactionEnabled;
             // Reloading without the server list would lose the user's disabled MCP overrides.
@@ -9558,6 +9659,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               runtimePolicy: turnInput.runtimePolicy,
               modelSelection: turnInput.modelSelection,
               hasT3Mcp: mcpSession !== undefined,
+              // 协作线程只注册只读工具或禁用全部工具，继续保留运行环境、工作区和应用上下文。
+              runtimeOnly: turnInput.threadId.startsWith(workThreadPrefix),
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,

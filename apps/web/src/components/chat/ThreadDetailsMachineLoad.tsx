@@ -1,3 +1,5 @@
+import { APP_BASE_NAME } from "../../branding";
+import { COLLABORATION_APP_NAME } from "../../branding.logic";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type HostStorageSummary,
@@ -122,7 +124,9 @@ function DiskTooltip({
                   {disk.displayName}
                 </span>
                 {disk.isT3Storage ? (
-                  <span className="shrink-0 text-3xs text-muted-foreground">T3</span>
+                  <span className="shrink-0 text-3xs text-muted-foreground">
+                    {APP_BASE_NAME === COLLABORATION_APP_NAME ? APP_BASE_NAME : "T3"}
+                  </span>
                 ) : null}
               </span>
               <span className="whitespace-nowrap text-end text-foreground/80">
