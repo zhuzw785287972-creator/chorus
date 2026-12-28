@@ -1,4 +1,3 @@
-import { generateCollaboration } from "./textGenerationOperations.ts";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -208,10 +207,6 @@ export const makeLazyProviderTextGeneration = Effect.fn("ProviderTextGeneration.
       );
 
     return {
-      generateCollaboration: (input) =>
-        Effect.flatMap(resolve("generateCollaboration"), (service) =>
-          generateCollaboration(service, input),
-        ),
       generateTranscriptionPostProcessing: (input) =>
         Effect.flatMap(resolve("generateTranscriptionPostProcessing"), (service) =>
           service.generateTranscriptionPostProcessing(input),

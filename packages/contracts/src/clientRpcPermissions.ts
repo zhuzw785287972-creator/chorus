@@ -3,6 +3,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -91,6 +92,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.collaborationDelivery]: AuthAccessWriteScope,
+  [WS_METHODS.collaborationUsage]: AuthAccessWriteScope,
+  [WS_METHODS.collaborationSearch]: AuthAccessWriteScope,
   [WS_METHODS.collaborationSubscribe]: AuthAccessWriteScope,
   [WS_METHODS.collaborationCommand]: AuthAccessWriteScope,
   [WS_METHODS.homeWidgetsDelete]: AuthOrchestrationOperateScope,
@@ -150,12 +154,29 @@ export function clientRpcRequiredScopes(
     const held = mcpClientScopes(decodeLinkPairing(input).access);
     return [AuthAccessWriteScope, ...held];
   }
+  if (method === WS_METHODS.collaborationDelivery) {
+    return input && typeof input === "object" && "action" in input && input.action === "preview"
+      ? [AuthAccessWriteScope, AuthOrchestrationReadScope, AuthFilesystemReadScope]
+      : [AuthAccessWriteScope, AuthOrchestrationOperateScope, AuthFilesystemWriteScope];
+  }
   if (method === WS_METHODS.collaborationCommand) {
+    if (
+      input &&
+      typeof input === "object" &&
+      "kind" in input &&
+      (input.kind === "workspace" || (input.kind === "send" && "prepareWorktree" in input))
+    )
+      return [AuthAccessWriteScope, AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
     if (input && typeof input === "object" && "kind" in input && input.kind === "approve")
       return [AuthAccessWriteScope, AuthOrchestrationOperateScope, AuthFilesystemWriteScope];
     return [AuthAccessWriteScope, AuthOrchestrationOperateScope];
   }
-  if (method === WS_METHODS.collaborationSubscribe || method === WS_METHODS.guestShareCreate) {
+  if (
+    method === WS_METHODS.collaborationSubscribe ||
+    method === WS_METHODS.collaborationUsage ||
+    method === WS_METHODS.collaborationSearch ||
+    method === WS_METHODS.guestShareCreate
+  ) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.

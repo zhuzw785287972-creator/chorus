@@ -10,6 +10,8 @@ import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
 import * as NodeUtil from "node:util";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts/server";
 import {
   databaseMigrationProgress,
@@ -17,7 +19,12 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
-import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
+import {
+  BUILD_MIGRATION_HEAD,
+  checkMigrationHistory,
+  migrationManifest,
+  runMigrations,
+} from "./Migrations.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = BUILD_MIGRATION_HEAD + 1;
@@ -39,6 +46,113 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it.effect("preserves existing collaboration history and installs only the upstream changes", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 197 });
+      yield* sql`UPDATE collaboration_company SET name='Chorus' WHERE id=1`;
+      yield* sql`UPDATE collaboration_profiles SET role='主管',soul='owner rules' WHERE id='supervisor'`;
+      yield* sql`INSERT INTO collaboration_rooms (id,project_id,title,branch,workspace_version)
+        VALUES ('room','project','Test','feature/test',7)`;
+      yield* sql`INSERT INTO collaboration_messages(seq,room,author,name,body,at)
+        VALUES (9,'room','supervisor','助理','旧消息','2026-12-01')`;
+      const before = yield* history;
+      assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(197));
+      assert.deepStrictEqual((yield* history).slice(0, 197), before);
+      assert.deepStrictEqual(yield* sql`SELECT role,soul FROM collaboration_profiles`, [
+        { role: "主管", soul: "owner rules" },
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT branch,workspace_version,is_global,deleted,archived,read_seq FROM collaboration_rooms`,
+        [
+          {
+            branch: "feature/test",
+            workspace_version: 7,
+            is_global: 0,
+            deleted: 0,
+            archived: 0,
+            read_seq: 9,
+          },
+        ],
+      );
+      assert.deepStrictEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect.each([187, 188, 189])("upgrades upstream %s without replaying its migrations", (head) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 186 });
+      const upstream = [
+        [
+          187,
+          "RunningNativeSubagentIndex",
+          () => import("./Migrations/198_RunningNativeSubagentIndex.ts"),
+        ],
+        [
+          188,
+          "RefreshMultilineInlineCodeSearchText",
+          () => import("./Migrations/199_RefreshMultilineInlineCodeSearchText.ts"),
+        ],
+        [
+          189,
+          "SharedSessionSubagentIndexes",
+          () => import("./Migrations/200_SharedSessionSubagentIndexes.ts"),
+        ],
+      ] as const;
+      for (const [id, name, load] of upstream) {
+        if (id > head) break;
+        yield* (yield* Effect.promise(load)).default;
+        yield* sql`INSERT INTO effect_sql_migrations (migration_id,name) VALUES (${id},${name})`;
+      }
+      const steps = yield* runMigrations();
+      assert.deepStrictEqual(steps, [
+        ...migrationManifest.slice(186, 197),
+        ...migrationManifest.slice(head + 11),
+      ]);
+      assert.deepStrictEqual(yield* history, migrationManifest);
+      assert.deepStrictEqual(yield* sql`SELECT id FROM collaboration_profiles`, [
+        { id: "supervisor" },
+      ]);
+      assert.deepStrictEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it("requires a complete common prefix before remapping upstream IDs", () => {
+    const incomplete = migrationManifest
+      .filter(([id]) => id < 186)
+      .map(([id, name]) => ({ id, name }));
+    const result = checkMigrationHistory([
+      ...incomplete,
+      { id: 187, name: "RunningNativeSubagentIndex" },
+    ]);
+    assert.include(result.reason ?? "", "186_ResumingMessageIndex");
+  });
+
+  it.effect("rejects mixed upstream history and rolls back if an existing table conflicts", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 186 });
+      yield* sql`INSERT INTO effect_sql_migrations (migration_id,name)
+        VALUES (187,'RunningNativeSubagentIndex'),(188,'CollaborationDirectory')`;
+      const mixed = yield* history;
+      assert.isTrue(yield* Effect.isFailure(runMigrations()));
+      assert.deepStrictEqual(yield* history, mixed);
+      yield* sql`UPDATE effect_sql_migrations SET name='RefreshMultilineInlineCodeSearchText' WHERE migration_id=188`;
+      const before = yield* history;
+      yield* sql`CREATE TABLE collaboration_company (custom TEXT)`;
+      yield* sql`INSERT INTO collaboration_company VALUES ('preserve')`;
+      assert.isTrue(yield* Effect.isFailure(runMigrations()));
+      assert.deepStrictEqual(yield* history, before);
+      assert.deepStrictEqual(yield* sql`SELECT * FROM collaboration_company`, [
+        { custom: "preserve" },
+      ]);
+      assert.isEmpty(
+        yield* sql`SELECT name FROM sqlite_schema WHERE name = 'collaboration_profiles'`,
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("refuses to start when another migration took a V2 id", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -225,6 +339,54 @@ describe("runMigrations", () => {
           "orchestration_v2_projection_messages_resuming_idx",
         ],
       );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("refreshes the search text of settled messages with multiline or quoted code", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 198 });
+      const code = "Find `before\nold\\_東京\nafter`.";
+      const stale = "Find `before\nold_東京\nafter`.";
+      const quote = serializeAssistantCitation({
+        version: 1,
+        environmentId: EnvironmentId.make("environment"),
+        threadId: ThreadId.make("thread"),
+        messageId: MessageId.make("message"),
+        text: "東京",
+        start: 0,
+        end: 2,
+        prefix: "",
+        suffix: "",
+      });
+      const insert = (
+        id: string,
+        streaming: number,
+        text: string,
+        searchText: string | null,
+      ) => sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text
+        ) VALUES (
+          ${id}, 'thread', 'user', ${streaming}, '2026-12-01T00:00:00.000Z',
+          '2026-12-01T00:00:00.000Z', ${JSON.stringify({ text })}, ${searchText}
+        )
+      `;
+      yield* insert("code", 0, code, stale);
+      yield* insert("quote", 0, `See \`${quote}\`.`, null);
+      yield* insert("streaming", 1, code, stale);
+
+      yield* runMigrations({ toMigrationInclusive: 199 });
+
+      const rows = yield* sql`
+        SELECT message_id, search_text, cjk_bigrams
+        FROM orchestration_v2_projection_messages ORDER BY message_id
+      `;
+      assert.deepStrictEqual(rows, [
+        { message_id: "code", search_text: null, cjk_bigrams: "東京" },
+        { message_id: "quote", search_text: "See `東京`.", cjk_bigrams: "東京" },
+        { message_id: "streaming", search_text: stale, cjk_bigrams: null },
+      ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

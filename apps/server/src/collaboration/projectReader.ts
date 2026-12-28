@@ -9,6 +9,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { gitAt, readMaterials, validatePaths } from "./files.ts";
+import { resolveRoomWorkspace } from "./roomWorkspace.ts";
 
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -69,16 +70,29 @@ export const layer = McpToolAccess.toLayer(
         return yield* denied;
       const [row] = yield* sql<{
         workspace: string;
-      }>`SELECT e.workspace FROM collaboration_executions e
-     JOIN collaboration_rooms r ON r.id=e.room JOIN collaboration_profiles p ON p.id=r.manager
-     JOIN projection_projects x ON x.project_id=r.project_id AND x.workspace_root=e.workspace
+        project: string;
+        worktree: string | null;
+        branch: string | null;
+      }>`SELECT e.workspace,x.workspace_root AS project,r.worktree_path AS worktree,json_extract(t.payload_json,'$.branch') AS branch
+     FROM collaboration_executions e
+     JOIN collaboration_rooms r ON r.id=e.room AND r.workspace_version=e.workspace_version
+     JOIN collaboration_profiles p ON p.id=r.manager
+     JOIN projection_projects x ON x.project_id=r.project_id
+     JOIN orchestration_v2_projection_threads t ON t.thread_id=e.thread_id AND t.project_id=r.project_id
+       AND t.deleted_at IS NULL AND json_extract(t.payload_json,'$.worktreePath') IS r.worktree_path
      JOIN collaboration_members m ON m.room=r.id AND m.person=e.person
      WHERE e.thread_id=${thread.threadId} AND e.state='running' AND e.access='project' AND x.deleted_at IS NULL
      AND (e.person=r.manager OR (p.enabled=1 AND p.grant_version=e.grant_version))`.pipe(
         Effect.mapError(() => denied),
       );
       if (!row) return yield* denied;
-      return row.workspace;
+      // 工作树可能在执行期间被外部删除、替换或切换分支，不能回退到项目目录。
+      const current = yield* Effect.tryPromise({
+        try: () => resolveRoomWorkspace(row.project, row.worktree),
+        catch: () => denied,
+      });
+      if (current.root !== row.workspace || current.branch !== row.branch) return yield* denied;
+      return current.root;
     });
     return {
       collaboration_files: McpToolAccess.reads(({ contains, offset }) =>

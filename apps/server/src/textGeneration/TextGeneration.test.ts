@@ -176,7 +176,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
         textGeneration: makeRecordingTextGeneration(
           calls,
-          JSON.stringify({ title: "Generated title", reply: "ok", invitations: [] }),
+          JSON.stringify({ title: "Generated title" }),
         ),
       };
     });
@@ -215,15 +215,6 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ).pipe(Layer.provideMerge(settingsLayer)),
       ),
     );
-    const chat = yield* TextGenerationOperations.generateCollaboration(service, {
-      cwd: "/tmp",
-      prompt: "hi",
-      projectId,
-      modelSelection: selection,
-    }).pipe(Effect.exit);
-    const available = primaryState === "ready" || primaryState === "pending";
-    expect(Exit.isSuccess(chat)).toBe(available);
-    expect(calls.splice(0)).toEqual(available ? [selection] : []);
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",

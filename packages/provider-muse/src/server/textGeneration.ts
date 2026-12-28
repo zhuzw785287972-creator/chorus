@@ -1,4 +1,3 @@
-import { CollaborationReply } from "@t3tools/contracts/collaboration";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import {
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
@@ -402,21 +401,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
   return {
-    generateCollaboration: (
-      input: Parameters<NonNullable<ProviderTextGeneration["generateCollaboration"]>>[0],
-    ) =>
-      input.attachments?.length
-        ? Effect.fail(
-            new TextGenerationError({
-              operation: "generateCollaboration",
-              detail: "Muse does not accept chat images.",
-            }),
-          )
-        : runMuseJson({
-            ...input,
-            operation: "generateCollaboration",
-            outputSchema: CollaborationReply,
-          }),
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

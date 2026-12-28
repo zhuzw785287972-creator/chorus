@@ -158,3 +158,11 @@ Read the matching doc before changing code in that area; code review enforces th
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+
+## 协作界面组件规范
+
+- 新增或修改界面时，先找 T3 Code 原有页面和业务组件，优先沿用其交互和样式。Agent、模型及推理参数选择沿用 `ProviderModelPicker` 和 `TraitsPicker`。
+- 固定选项用 `Select`，可搜索并允许自由输入的字段用 `Autocomplete`，操作菜单用 `Menu`。表单下拉列表与触发器等宽，长名称和连续字符在列表内换行。
+- 输入框内的候选项沿用 `ComposerCommandMenu` 和 `ComposerCommandMenuLayer`。保留编辑器焦点，支持方向键、Enter、Tab 和 Esc，切换到其他菜单时关闭候选列表。
+- 不使用浏览器原生 `<select>` 或 `<datalist>` 代替项目控件，不手写已有的菜单、浮层或基础控件。缺少能力时优先扩展现有组件。
+- 在隔离环境逐个验证受影响入口，覆盖浅色与深色、长名称、鼠标与键盘操作、保存和取消。输入建议还要验证光标两侧的正文不丢失、选中时不误发消息。

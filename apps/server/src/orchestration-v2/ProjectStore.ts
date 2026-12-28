@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
+import { emptyRoomState } from "../collaboration/roomOrganization.ts";
 
 export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>()(
   "ProjectStoreV2Error",
@@ -80,6 +81,16 @@ function toShell(row: ProjectRow): OrchestrationProjectShell {
     updatedAt: row.updatedAt,
   };
 }
+
+// 只有已经丢进回收站、没有内容或配置的项目空会话可以随项目移除。
+export const hasCollaborationRooms = (sql: SqlClient.SqlClient, projectId: ProjectId) =>
+  sql`SELECT 1 FROM collaboration_rooms r WHERE r.project_id=${projectId}
+      AND (r.deleted=0 OR r.archived=1 OR r.is_global=1 OR r.origin IS NOT NULL
+        OR r.worktree_path IS NOT NULL OR r.pinned=1 OR r.room_group IS NOT NULL
+        OR r.snoozed_until IS NOT NULL OR r.done_seq IS NOT NULL
+        OR NOT (${emptyRoomState(sql)})
+        OR EXISTS (SELECT 1 FROM collaboration_messages m WHERE m.room=r.id))
+      LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
 
 export class ProjectStoreV2 extends Context.Service<
   ProjectStoreV2,

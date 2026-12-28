@@ -1,3 +1,4 @@
+import * as NodeOS from "node:os";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createModelSelection } from "@t3tools/shared/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -8,8 +9,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
-import { CollaborationError, supervisorId } from "@t3tools/contracts/collaboration";
+import {
+  applyCollaborationUpdate,
+  CollaborationError,
+  supervisorId,
+} from "@t3tools/contracts/collaboration";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { queuedControls, selectFinalReply } from "./controls.ts";
 import { makeCompany, type Company } from "./company.ts";
 
 const room = "336da304-cc81-422d-b186-795bc3a79885";
@@ -23,11 +29,21 @@ const request = {
   requestId: "e738fcfd-4814-4726-8b1a-4ca40f2310cb",
 } as const;
 const decision = { reply: "请分析", invitations: [invite, invite] };
-const setup = Effect.fn("setup")(function* (ask: Parameters<typeof makeCompany>[0]) {
+const setup = Effect.fn("setup")(function* (
+  ask: Parameters<typeof makeCompany>[0],
+  brief?: ReadonlySet<string>,
+) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT OR IGNORE INTO projection_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
-  VALUES ('a','alpha','/a','[]','2026-12-01','2026-12-01'),('b','beta','/b','[]','2026-12-01','2026-12-01')`;
-  const company = yield* makeCompany(ask);
+  VALUES ('a','alpha',${NodeOS.tmpdir()},'[]','2026-12-01','2026-12-01'),('b','beta',${NodeOS.tmpdir()},'[]','2026-12-01','2026-12-01')`;
+  const company = yield* makeCompany(
+    ask,
+    null,
+    "",
+    undefined,
+    undefined,
+    brief && Effect.succeed(brief),
+  );
   yield* company.command({ kind: "create", projectId: "a", room });
   return company;
 });
@@ -38,6 +54,79 @@ const snapshot = (company: Company["Service"], id = room) =>
     Effect.flatMap(Effect.fromOption),
   );
 const db = Layer.merge(Sqlite.layerMemory, NodeCrypto.layerSecureRandom);
+it.effect(
+  "names a fresh company and supervisor atomically, without reconfiguring the supervisor",
+  () =>
+    Effect.gen(function* () {
+      const c = yield* makeCompany(() => Effect.die("unexpected provider call"));
+      const initial = yield* snapshot(c, "");
+      assert.isTrue(initial.needsSetup);
+      const names = { kind: "setup", company: "声部工作室", supervisor: "林小和" } as const;
+      const invalid = yield* c.command({ ...names, supervisor: "@我" }).pipe(Effect.flip);
+      assert.equal(invalid.message, "请使用有效的名称。");
+      assert.deepEqual(yield* snapshot(c, ""), initial);
+
+      yield* c.command(names);
+      yield* c.command(names);
+      yield* c.command({ ...names, company: "其他公司", supervisor: "新主管" });
+      const restarted = yield* makeCompany(() => Effect.die("unexpected provider call"));
+      assert.deepEqual(yield* snapshot(restarted, ""), {
+        ...initial,
+        company: names.company,
+        needsSetup: false,
+        profiles: [{ ...initial.profiles[0]!, name: names.supervisor, role: "助理" }],
+      });
+    }).pipe(Effect.provide(db)),
+);
+it.effect("sets up just one assistant and keeps the selected Agent and model across restarts", () =>
+  Effect.gen(function* () {
+    const ask = () => Effect.die("unexpected provider call");
+    const c = yield* makeCompany(ask);
+    const model = createModelSelection(ProviderInstanceId.make("local"), "assistant-model");
+    const config = { kind: "setup", supervisor: "小七", model } as const;
+    const rejecting = yield* makeCompany(ask, null, "", undefined, () =>
+      Effect.fail(new CollaborationError({ message: "不可用" })),
+    );
+    yield* rejecting.command(config).pipe(Effect.flip);
+    assert.isTrue((yield* snapshot(c, "")).needsSetup);
+    yield* c.command(config);
+    yield* c.command({ ...config, supervisor: "其他" });
+    const restored = yield* snapshot(yield* makeCompany(ask), "");
+    assert.isFalse(restored.needsSetup);
+    assert.equal(restored.profiles.length, 1);
+    assert.equal(restored.profiles[0]!.name, config.supervisor);
+    assert.equal(restored.profiles[0]!.role, "助理");
+    assert.deepEqual(restored.profiles[0]!.model, model);
+    assert.include(restored.profiles[0]!.soul, "你是用户的助理。");
+    assert.include(restored.profiles[0]!.soul, "能直接回答时");
+    assert.include(restored.profiles[0]!.soul, "同一批");
+    assert.include(restored.profiles[0]!.soul, "独立评审");
+    assert.include(restored.profiles[0]!.soul, "等用户确认");
+    assert.isFalse(restored.enabled);
+    assert.isEmpty(restored.rooms);
+  }).pipe(Effect.provide(db)),
+);
+it.effect("does not fall back to a project for a requested global conversation", () =>
+  Effect.gen(function* () {
+    const c = yield* setup(() => Effect.die("unexpected provider call"));
+    const result = yield* c
+      .command({ kind: "create", room: other, projectId: "a", global: true })
+      .pipe(Effect.flip);
+    assert.include(result.message, "全局对话目录不可用");
+    assert.isFalse((yield* snapshot(c, room)).rooms.some((r) => r.id === other));
+  }).pipe(Effect.provide(db)),
+);
+it.effect("keeps existing installations with the original default names out of setup", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE collaboration_company SET name='研发公司' WHERE id=1`;
+    const c = yield* makeCompany(() => Effect.die("unexpected provider call"));
+    const initial = yield* snapshot(c, "");
+    assert.isFalse(initial.needsSetup);
+    yield* c.command({ kind: "setup", company: "其他公司", supervisor: "新主管" });
+    assert.deepEqual(yield* snapshot(c, ""), initial);
+  }).pipe(Effect.provide(db)),
+);
 it.effect("preserves markdown paragraphs in group replies and exact names in assignments", () =>
   Effect.gen(function* () {
     const table =
@@ -187,6 +276,7 @@ it.effect("keeps employees when a department changes and preserves replies after
     assert.deepEqual(a.profiles[1], {
       ...profile,
       department: "方案",
+      tags: ["方案"],
       lead: false,
       ruleVersion: 1,
       workModel: null,
@@ -230,6 +320,56 @@ it.effect("persists filenames and resolves quotes only within their originating 
   }).pipe(Effect.provide(db)),
 );
 
+it.effect(
+  "limits supervisor context to 40 eligible messages while sharing only named old text and images",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const calls: { prompt: string; images: string[] }[] = [];
+      const c = yield* setup((prompt, _model, _project, files) => {
+        calls.push({ prompt, images: files.map((f) => f.id) });
+        return Effect.succeed({
+          reply: "收到",
+          invitations:
+            calls.length === 1
+              ? [{ ...invite, sources: [3, 1, 3], images: [2, 2] }]
+              : calls.length === 4
+                ? [{ ...invite, sources: [1001] }]
+                : [],
+        });
+      });
+      yield* c.command({ kind: "grant", enabled: true });
+      yield* c.command({ kind: "create", room: other, projectId: "b" });
+      const image = {
+        type: "image",
+        id: room + "-" + other,
+        name: "a.png",
+        mimeType: "image/png",
+        sizeBytes: 4,
+      };
+      yield* sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1000)
+      INSERT INTO collaboration_messages(room,author,name,body,at,files)
+      SELECT ${room},'user','我','正文-'||i||'-','2026-12-01',CASE WHEN i=2 THEN ${JSON.stringify([image])} ELSE '[]' END FROM n`;
+      yield* sql`INSERT INTO collaboration_messages(room,author,name,body,at)
+      VALUES(${other},'user','我','跨群机密','2026-12-01')`;
+      yield* c.command(request);
+      yield* snapshot(c);
+      assert.lengthOf(calls, 3);
+      const context = calls[0]!.prompt;
+      assert.deepEqual(
+        context.match(/正文-\d+-/g),
+        Array.from({ length: 39 }, (_, i) => "正文-" + (i + 962) + "-"),
+      );
+      assert.notInclude(context, "跨群机密");
+      const worker = calls[1]!;
+      assert.deepEqual(worker.prompt.match(/正文-\d+-/g), ["正文-1-", "正文-3-"]);
+      assert.deepEqual(worker.images, [image.id]);
+      yield* c.command({ ...request, requestId: other });
+      const denied = yield* snapshot(c);
+      assert.include(denied.messages.at(-1)?.body, "引用的消息不属于本群");
+      assert.lengthOf(calls, 4);
+    }).pipe(Effect.provide(db)),
+);
 it.effect("uses employee settings and only shares images with the addressed person", () =>
   Effect.gen(function* () {
     const calls: { model: ModelSelection; ids: readonly string[] }[] = [];
@@ -351,11 +491,13 @@ it.effect(
       const began = yield* Deferred.make<string>();
       const complete = yield* Deferred.make<void>();
       const prompts: string[] = [];
-      let managers = 0;
+      const managers: string[] = [];
       const c = yield* setup((prompt, model, _project, _images, ctx) =>
         Effect.gen(function* () {
-          if (ctx.manager)
-            return ++managers === 1 ? decision : { reply: "主管回应", invitations: [] };
+          if (ctx.manager) {
+            managers.push(prompt);
+            return managers.length === 1 ? decision : { reply: "主管回应", invitations: [] };
+          }
           prompts.push(prompt);
           yield* ctx.started("worker-thread", "task-" + prompts.length, model).pipe(Effect.orDie);
           if (prompts.length === 1) {
@@ -393,7 +535,10 @@ it.effect(
       yield* Deferred.succeed(complete, undefined);
       const state = yield* snapshot(c);
       assert.lengthOf(prompts, 2);
-      assert.equal(managers, 3);
+      assert.lengthOf(managers, 3);
+      assert.include(managers[1], "只核对代码");
+      assert.notInclude(managers[1], "只想问进度");
+      assert.include(managers[2], "只想问进度");
       assert.include(prompts[1], "只核对代码");
       assert.notInclude(prompts[1], "只想问进度");
       assert.lengthOf(state.updates, 1);
@@ -460,7 +605,34 @@ it.effect(
 
 const secondaryId = "c6984d71-55ab-45d2-a071-25fadd3d14a7";
 const anotherRequest = "999b9a49-29ab-4b43-8056-503986531eb0";
-it.effect("binds grant, roster, plan authors and membership to the chosen supervisor", () =>
+it.effect("keeps one assistant independently of editable job titles", () =>
+  Effect.gen(function* () {
+    const c = yield* setup(() => Effect.die("unexpected provider call"));
+    const original = (yield* snapshot(c)).profiles[0]!;
+    const save = (profile: typeof original) => c.command({ kind: "save", profile });
+    const worker = { ...original, id: secondaryId, name: "小夏", role: "助理", lead: false };
+    yield* c.command({ kind: "grant", enabled: true });
+    yield* save({ ...original, role: "产品经理" });
+    assert.isTrue(yield* Effect.isFailure(save({ ...worker, lead: true })));
+    yield* save(worker);
+    assert.isTrue(yield* Effect.isFailure(save({ ...worker, lead: true })));
+    assert.isTrue(yield* Effect.isFailure(save({ ...original, lead: false })));
+    assert.isTrue(yield* Effect.isFailure(c.command({ kind: "remove", id: supervisorId })));
+    assert.isTrue(
+      yield* Effect.isFailure(c.command({ kind: "grant", manager: worker.id, enabled: true })),
+    );
+    yield* c.command({ kind: "create", room: other, projectId: "b" });
+    const result = yield* snapshot(c, other);
+    assert.deepEqual(
+      result.profiles.filter((p) => p.lead),
+      [{ ...original, role: "产品经理" }],
+    );
+    assert.deepEqual(result.permissions, [{ manager: supervisorId, enabled: true }]);
+    assert.isTrue(result.rooms.every((r) => r.manager === supervisorId));
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("keeps grants, authors and membership isolated in legacy assistant rooms", () =>
   Effect.gen(function* () {
     let approved = false;
     const c = yield* setup((_, _m, _p, _f, ctx) =>
@@ -476,11 +648,14 @@ it.effect("binds grant, roster, plan authors and membership to the chosen superv
             : decision,
       ),
     );
-    const original = (yield* snapshot(c)).profiles[0]!;
     yield* c.command({ kind: "grant", enabled: true });
-    const second = { ...original, id: secondaryId, name: "第二主管", lead: true };
-    yield* c.command({ kind: "save", profile: second });
-    yield* c.command({ kind: "create", projectId: "b", room: other, manager: secondaryId });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO collaboration_profiles(id,name,role,soul,model,lead)
+      SELECT ${secondaryId},'旧助理',role,soul,model,1 FROM collaboration_profiles WHERE id=${supervisorId}`;
+    const create = { kind: "create", projectId: "b", room: other, manager: secondaryId } as const;
+    assert.isTrue(yield* Effect.isFailure(c.command(create)));
+    yield* sql`INSERT INTO collaboration_rooms(id,project_id,title,manager) VALUES(${other},'b','旧会话',${secondaryId})`;
+    yield* sql`INSERT INTO collaboration_members(room,person) VALUES(${other},${secondaryId})`;
     const initial = yield* snapshot(c, other);
     assert.isFalse(initial.enabled);
     assert.deepEqual(
@@ -556,6 +731,25 @@ it.effect(
       assert.equal(restored.profiles[1]?.soul, "新要求\n共享段落\n用户要求");
       assert.deepEqual(restored.rules.find((r) => r.person === old.id)?.blocks, blocks);
     }).pipe(Effect.provide(db)),
+);
+
+it.effect("narrows direct mentions to the agent without changing the member grant", () =>
+  Effect.gen(function* () {
+    const daily = createModelSelection(ProviderInstanceId.make("local"), "daily");
+    const c = yield* setup(
+      (_text, _model, _project, _attachments, ctx) =>
+        Effect.succeed({ reply: ctx.limited ? "仅文字" : "项目", invitations: [] }),
+      new Set(["local"]),
+    );
+    yield* c.command({ kind: "grant", enabled: true });
+    yield* c.command({ kind: "save", profile: { ...invite, id: other, model: daily } });
+    yield* c.command({ kind: "member", room, person: other, join: true });
+    yield* c.command({ ...request, to: other });
+    const state = yield* snapshot(c);
+    assert.equal(state.scopes.find((s) => s.person === other)?.access, "project");
+    assert.equal(state.executions.at(-1)?.access, "brief");
+    assert.include(state.messages.at(-1)?.body, "仅文字");
+  }).pipe(Effect.provide(db)),
 );
 
 it.effect("does not inherit a daily model on assignment and rejects stale or broader grants", () =>
@@ -674,11 +868,35 @@ it.effect(
       yield* native("a");
       const calls: string[] = [];
       const start = () =>
-        makeCompany((prompt, _model, _project, _files, ctx) => {
-          calls.push(ctx.manager ? "manager" : "employee");
-          assert.include(prompt, "蓝色凭证739");
-          return Effect.succeed({ reply: "已收到", invitations: [] });
-        });
+        makeCompany(
+          (prompt, _model, _project, _files, ctx) => {
+            calls.push(ctx.manager ? "manager" : "employee");
+            assert.include(prompt, "蓝色凭证739");
+            return Effect.succeed({ reply: "已收到", invitations: [] });
+          },
+          null,
+          "",
+          {
+            ...queuedControls,
+            finalReply: (target, runId) => {
+              assert.equal(target.projectId, "a");
+              assert.equal(target.threadId, thread);
+              assert.equal(runId, "first");
+              return Effect.succeed(
+                selectFinalReply(
+                  [
+                    { runId, streaming: false, text: "草稿" },
+                    { runId, streaming: false, text: "  蓝色凭证739  " },
+                    { runId, streaming: false, text: "  " },
+                    { runId, streaming: true, text: "未结束" },
+                    { runId: "second", streaming: false, text: "另一轮" },
+                  ],
+                  runId,
+                ),
+              );
+            },
+          },
+        );
       const c = yield* start();
       yield* c.recover;
       const first = yield* snapshot(c);
@@ -850,5 +1068,478 @@ it.effect(
         version: manager.ruleVersion!,
       });
       assert.equal((yield* snapshot(c)).profiles[0]!.soul, manager.soul);
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect("pages messages by room and sequence and resumes with a fresh window", () =>
+  Effect.gen(function* () {
+    const c = yield* setup(() => Effect.succeed({ reply: "已回复", invitations: [] }));
+    const sql = yield* SqlClient.SqlClient;
+    yield* c.command({ kind: "create", room: other, projectId: "b" });
+    yield* sql`WITH RECURSIVE numbers(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM numbers WHERE i<300)
+      INSERT INTO collaboration_messages(room,author,name,at,body)
+      SELECT CASE WHEN i%2=0 THEN ${room} ELSE ${other} END, 'user','我','2026-01-01','消息'||i FROM numbers`;
+    yield* sql`UPDATE collaboration_messages SET quote=2 WHERE seq=300`;
+    const pull = yield* Stream.toPull(c.subscribe(room, {}));
+    const first = (yield* pull)[0];
+    assert.equal(first.messages.length, 60);
+    assert.equal(first.messages[0]?.seq, 182);
+    assert.isTrue(first.hasOlderMessages);
+    assert.deepEqual(
+      first.relatedMessages?.map((m) => m.seq),
+      [2],
+    );
+    const previous = yield* c
+      .subscribe(room, { before: 182 })
+      .pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+    assert.equal(previous.messages.length, 120);
+    assert.equal(previous.messages[0]?.seq, 62);
+    const old = yield* c
+      .subscribe(room, { from: 2 })
+      .pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+    assert.isFalse(old.hasOlderMessages);
+    assert.deepEqual(old.messages, (yield* snapshot(c)).messages);
+    yield* sql`INSERT INTO collaboration_messages(room,author,name,at,body) VALUES
+      (${other},'user','我','2026-01-01','其他群'),(${room},'user','我','2026-01-01','补齐一'),(${room},'user','我','2026-01-01','补齐二')`;
+    yield* c.command({ kind: "grant", enabled: true });
+    const update = (yield* pull)[0];
+    assert.isTrue(update.appendMessages);
+    assert.deepEqual(
+      update.messages.map((m) => m.seq),
+      [302, 303],
+    );
+    assert.isTrue(update.unchangedRules);
+    assert.isEmpty(update.rules);
+    const merged = applyCollaborationUpdate(first, update);
+    assert.equal(merged.messages.length, 62);
+    assert.deepEqual(merged.relatedMessages, first.relatedMessages);
+    assert.isTrue(merged.hasOlderMessages);
+    assert.deepEqual(merged.rules, first.rules);
+    yield* c.command({ kind: "save", profile: { ...merged.profiles[0]!, soul: "新的主管要求" } });
+    const changed = (yield* pull)[0];
+    assert.isFalse(changed.unchangedRules);
+    assert.isEmpty(changed.messages);
+    assert.isAbove(changed.rules.length, first.rules.length);
+    const reconnected = yield* c
+      .subscribe(room, {})
+      .pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+    assert.deepEqual(
+      applyCollaborationUpdate(merged, reconnected).messages,
+      (yield* snapshot(c)).messages.slice(-60),
+    );
+    yield* c.command({ ...request, quote: 2 });
+    const next = yield* snapshot(c);
+    assert.equal(next.messages.at(-2)?.quote, 2);
+    assert.equal(
+      next.rooms.find((r) => r.id === room)?.title,
+      first.rooms.find((r) => r.id === room)?.title,
+    );
+    assert.isTrue(yield* Effect.isFailure(c.command({ ...request, requestId: other, quote: 3 })));
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "persists room organization without losing newer replies or renaming a titled draft",
+  () =>
+    Effect.gen(function* () {
+      const ask = () => Effect.succeed({ reply: "最新回复", invitations: [] });
+      const c = yield* setup(ask);
+      yield* c.command({ kind: "create", room: other, projectId: "b" });
+      const one = { kind: "organize", rooms: [room] } as const;
+      const both = { ...one, rooms: [other, room] };
+      const row = (id = room) =>
+        snapshot(c).pipe(Effect.map((s) => s.rooms.find((r) => r.id === id)!));
+      assert.isTrue((yield* row()).empty);
+      yield* c.command({ ...one, action: "rename", value: "  自定义会话  " });
+      assert.isFalse((yield* row()).empty);
+      assert.isTrue(
+        yield* Effect.isFailure(c.command({ ...both, action: "delete", emptyOnly: true })),
+      );
+      assert.isFalse((yield* row(other)).deleted);
+      yield* c.command(request);
+      const first = yield* row();
+      assert.equal(first.title, "自定义会话");
+      assert.isTrue(first.unread);
+      yield* c.command({ ...one, action: "read", through: first.lastSeq! });
+      assert.isFalse((yield* row()).unread);
+      yield* c.command({ ...one, action: "unread" });
+      assert.isTrue((yield* row()).unread);
+      yield* c.command({ ...one, action: "done" });
+      assert.isTrue((yield* row()).done);
+      yield* c.command({ ...request, requestId: other });
+      yield* c.command({ ...one, action: "read", through: first.lastSeq! });
+      const latest = yield* row();
+      assert.isTrue(latest.unread);
+      assert.isFalse(latest.done);
+      yield* c.command({ ...one, action: "read" });
+      yield* c.command({ ...one, rooms: [other], action: "pin" });
+      yield* c.command({ ...both, action: "group", value: "跟进" });
+      const until = "2099-01-01T00:00:00.000Z";
+      yield* c.command({ ...both, action: "snooze", value: until });
+      const reopened = yield* makeCompany(ask);
+      const saved = yield* snapshot(reopened);
+      assert.deepEqual(
+        saved.rooms.map((r) => r.id),
+        [other, room],
+      );
+      assert.isTrue(
+        saved.rooms.every((r) => r.snoozedUntil === until && r.group === "跟进" && !r.unread),
+      );
+      yield* reopened.command({ ...both, action: "group", value: "" });
+      yield* reopened.command({ ...both, action: "snooze", value: "" });
+      yield* reopened.command({ ...both, action: "unpin" });
+      const reset = yield* snapshot(reopened);
+      assert.isTrue(reset.rooms.every((r) => !r.snoozedUntil && !r.group && !r.pinned));
+      assert.deepEqual(
+        reset.rooms.map((r) => r.id),
+        [room, other],
+      );
+      assert.isTrue(
+        yield* Effect.isFailure(c.command({ ...one, action: "snooze", value: "invalid" })),
+      );
+      assert.isTrue(yield* Effect.isFailure(c.command({ ...one, action: "rename", value: " " })));
+      yield* reopened.command({ ...both, action: "archive" });
+      assert.isTrue((yield* snapshot(reopened)).rooms.every((r) => r.archived));
+      assert.isTrue(yield* Effect.isFailure(c.command({ ...request, requestId: room })));
+      yield* reopened.command({ ...both, action: "restore" });
+      assert.deepEqual(yield* snapshot(reopened), reset);
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "rejects busy batches and stale cleanup, preserving native threads and worktrees on restore",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const pending = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      const c = yield* setup(() =>
+        Deferred.succeed(pending, undefined).pipe(
+          Effect.andThen(Deferred.await(finish)),
+          Effect.as({ reply: "已完成", invitations: [] }),
+        ),
+      );
+      const create = { kind: "create", room: other, projectId: "b" } as const;
+      yield* sql`UPDATE projection_projects SET archived_at='now' WHERE project_id='b'`;
+      assert.isTrue(yield* Effect.isFailure(c.command(create)));
+      yield* sql`UPDATE projection_projects SET archived_at=NULL WHERE project_id='b'`;
+      yield* c.command(create);
+      const remove = { kind: "organize", rooms: [other, room], action: "delete" } as const;
+      yield* c.command(request);
+      yield* Deferred.await(pending);
+      assert.isTrue(yield* Effect.isFailure(c.command(remove)));
+      yield* Deferred.succeed(finish, undefined);
+      const idle = yield* snapshot(c);
+      assert.isTrue(idle.rooms.every((r) => !r.deleted));
+      assert.isTrue(yield* Effect.isFailure(c.command({ ...remove, emptyOnly: true })));
+      yield* sql`INSERT INTO collaboration_threads(room,person,thread_id) VALUES(${room},${supervisorId},'native')`;
+      yield* sql`INSERT INTO orchestration_v2_projection_threads(thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+      VALUES('native','a','work','codex','approval-required','default','2026-12-01','2026-12-01','{}')`;
+      yield* sql`INSERT INTO orchestration_v2_projection_runs(run_id,thread_id,ordinal,provider,status,requested_at,payload_json,provider_instance_id)
+      VALUES('held','native',1,'codex','queued','2026-12-01','{}','codex')`;
+      assert.isTrue(yield* Effect.isFailure(c.command(remove)));
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status='completed' WHERE run_id='held'`;
+      yield* sql`UPDATE collaboration_rooms SET worktree_path='/feature-one',branch='feature/one' WHERE id=${room}`;
+      yield* sql`INSERT INTO orchestration_v2_projection_runtime_requests(runtime_request_id,thread_id,node_id,kind,status,created_at,payload_json)
+      VALUES('awaiting','native','node','approval','pending','now','{}')`;
+      assert.isTrue(yield* Effect.isFailure(c.command(remove)));
+      yield* sql`UPDATE orchestration_v2_projection_runtime_requests SET status='resolved' WHERE runtime_request_id='awaiting'`;
+      assert.isTrue(yield* Effect.isFailure(c.command({ ...remove, rooms: [room, "missing"] })));
+      const before = yield* snapshot(c);
+      assert.isFalse(before.rooms.find((r) => r.id === room)?.deleted);
+      yield* c.command(remove);
+      const trash = yield* snapshot(c);
+      assert.isTrue(trash.rooms.every((r) => r.deleted));
+      assert.isEmpty(trash.workThreads);
+      assert.isEmpty(trash.messages);
+      assert.isTrue(yield* Effect.isFailure(c.command({ ...request, requestId: other })));
+      assert.deepEqual(
+        yield* sql`SELECT archived_at,deleted_at FROM orchestration_v2_projection_threads WHERE thread_id='native'`,
+        [{ archived_at: null, deleted_at: null }],
+      );
+      yield* c.command({ ...remove, action: "restore" });
+      assert.deepEqual(yield* snapshot(c), before);
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "delivers one direct group message once per named member without dispatching a manager",
+  () =>
+    Effect.gen(function* () {
+      const reached: string[] = [];
+      const c = yield* setup((_text, _model, _project, _attachments, ctx) => {
+        reached.push(ctx.person.name);
+        return Effect.succeed({ reply: ctx.person.name + "独立处理", invitations: [] });
+      });
+      yield* c.command({ kind: "grant", enabled: true });
+      const model = createModelSelection(ProviderInstanceId.make("codex"), "daily");
+      for (const [id, name] of [
+        [other, "接口工程师"],
+        [secondaryId, "测试工程师"],
+      ] as const) {
+        yield* c.command({ kind: "save", profile: { ...invite, id, name, model } });
+        yield* c.command({ kind: "member", room, person: id, join: true });
+      }
+      const multi = { ...request, to: other, recipients: [other, secondaryId, other] };
+      assert.isTrue(
+        yield* Effect.isFailure(c.command({ ...multi, recipients: [other, "absent"] })),
+      );
+      assert.isTrue(
+        yield* Effect.isFailure(c.command({ ...multi, recipients: [other, supervisorId] })),
+      );
+      yield* c.command(multi);
+      yield* c.command(multi);
+      const state = yield* snapshot(c);
+      assert.sameMembers(reached, ["接口工程师", "测试工程师"]);
+      assert.lengthOf(state.executions, 2);
+      const lines = state.messages.filter((m) => m.author === "user");
+      assert.lengthOf(lines, 1);
+      assert.equal(lines[0]?.body, "@接口工程师 @测试工程师 内部资料");
+      assert.deepEqual(lines[0]?.recipients, [other, secondaryId]);
+      assert.isTrue(
+        state.executions.every((x) => x.source === lines[0]?.seq && x.state === "ended"),
+      );
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "edits the author's display only and refreshes old messages in a paged subscription",
+  () =>
+    Effect.gen(function* () {
+      const prompts: string[] = [];
+      const c = yield* setup((prompt) => {
+        prompts.push(prompt);
+        return Effect.succeed({ reply: "回报", invitations: [] });
+      });
+      yield* c.command(request, "session-one", "desktop-bootstrap");
+      const original = yield* snapshot(c);
+      const [first, reply] = original.messages;
+      assert.isUndefined(first!.recipient);
+      const pull = yield* Stream.toPull(c.subscribe(room, {}, "desktop-bootstrap"));
+      const originalView = (yield* pull)[0];
+      assert.equal(originalView.messages[0]?.recipient, supervisorId);
+      const edit = {
+        kind: "editMessage",
+        room,
+        seq: first!.seq,
+        text: "更正内容",
+        revision: 0,
+      } as const;
+      assert.isTrue(yield* Effect.isFailure(c.command(edit, "different-session")));
+      assert.isTrue(
+        yield* Effect.isFailure(
+          c.command({ ...edit, seq: reply!.seq }, "session-two", "desktop-bootstrap"),
+        ),
+      );
+      yield* c.command(edit, "session-two", "desktop-bootstrap");
+      const changed = (yield* pull)[0];
+      assert.isFalse(changed.appendMessages);
+      assert.equal(changed.messages[0]?.edits?.[0]?.text, edit.text);
+      assert.equal(changed.messages[0]?.body, request.text);
+      assert.deepEqual(changed.executions, original.executions);
+      assert.isTrue(yield* Effect.isFailure(c.command(edit, "session-two", "desktop-bootstrap")));
+      assert.lengthOf(prompts, 1);
+      yield* c.command({ ...request, text: "继续", quote: first!.seq, requestId: other });
+      const after = yield* snapshot(c);
+      assert.equal(after.messages.at(-2)?.quote, first!.seq);
+      assert.include(prompts[1], request.text);
+      assert.notInclude(prompts[1], edit.text);
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "prioritizes an edited queued request without interrupting work or leaking canceled or waiting messages",
+  () =>
+    Effect.gen(function* () {
+      const pending = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      const prompts: string[] = [];
+      const c = yield* setup((prompt) =>
+        Effect.gen(function* () {
+          prompts.push(prompt);
+          if (prompts.length === 1) {
+            yield* Deferred.succeed(pending, undefined);
+            yield* Deferred.await(finish);
+          }
+          return { reply: "完成", invitations: [] };
+        }),
+      );
+      const current = c.subscribe(room).pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+      yield* c.command(request);
+      yield* Deferred.await(pending);
+      const first = (yield* current).messages[0]!;
+      yield* c.command({ ...request, text: "稍后处理甲", requestId: room });
+      yield* c.command({
+        ...request,
+        text: "原始内容乙",
+        requestId: other,
+        files: ["运费.txt"],
+        quote: first.seq,
+      });
+      yield* c.command({ ...request, text: "丙已取消", requestId: secondaryId });
+      const inbox = (yield* current).inbox;
+      assert.lengthOf(inbox, 3);
+      const [a, b, d] = inbox;
+      const edit = {
+        kind: "queueMessage",
+        room,
+        seq: b!,
+        action: "edit",
+        revision: 0,
+        text: "优先处理乙",
+      } as const;
+      assert.isTrue(
+        yield* Effect.isFailure(c.command({ ...edit, seq: first.seq, action: "cancel" })),
+      );
+      assert.isTrue(yield* Effect.isFailure(c.command(edit, "another-author")));
+      yield* c.command(edit);
+      assert.isTrue(yield* Effect.isFailure(c.command(edit)));
+      assert.isTrue(yield* Effect.isFailure(c.command({ ...edit, action: "cancel" })));
+      yield* c.command({ kind: "queueMessage", room, seq: d!, action: "cancel" });
+      yield* c.command({ kind: "queueMessage", room, seq: b!, action: "next" });
+      const queued = yield* current;
+      assert.deepEqual(queued.inbox, [b!, a!]);
+      assert.isTrue(queued.messages.find((m) => m.seq === d)?.canceled);
+      assert.lengthOf(prompts, 1);
+      yield* Deferred.succeed(finish, undefined);
+      const final = yield* snapshot(c);
+      assert.isEmpty(final.inbox);
+      assert.lengthOf(prompts, 3);
+      assert.include(prompts[1], "优先处理乙");
+      assert.include(prompts[1], "运费.txt");
+      assert.include(prompts[1], "引用 我");
+      assert.notInclude(prompts[1], "稍后处理甲");
+      assert.include(prompts[2], "稍后处理甲");
+      for (const prompt of prompts) {
+        assert.notInclude(prompt, "原始内容乙");
+        assert.notInclude(prompt, "丙已取消");
+      }
+      assert.isTrue(yield* Effect.isFailure(c.command({ ...edit, action: "cancel" })));
+      assert.deepEqual(final.messages.find((m) => m.seq === b)?.files, ["运费.txt"]);
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "forks only the selected prefix and remaps quotes without copying work or granting project access",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      let calls = 0;
+      const c = yield* setup(() => {
+        calls++;
+        return Effect.succeed({ reply: "回报", invitations: [] });
+      });
+      yield* c.command({
+        kind: "save",
+        profile: { id: secondaryId, name: "小析", role: "分析", soul: "核对资料", model: null },
+      });
+      yield* c.command({ kind: "member", room, person: secondaryId, join: true });
+      yield* c.command({ ...request, files: ["测试.txt"] });
+      const initial = yield* snapshot(c);
+      const first = initial.messages.find((m) => m.author === "user")!;
+      yield* c.command({ ...request, text: "这里分支", requestId: other, quote: first.seq });
+      const original = yield* snapshot(c);
+      const point = original.messages.at(-2)!;
+      yield* sql`UPDATE collaboration_rooms SET worktree_path='/feature-one',branch='feature/one',workspace_version=3 WHERE id=${room}`;
+      const fork = { kind: "forkRoom", room, seq: point.seq, id: other } as const;
+      assert.isTrue(yield* Effect.isFailure(c.command({ ...fork, seq: 9999 })));
+      yield* c.command(fork);
+      assert.isTrue(yield* Effect.isFailure(c.command(fork)));
+      const branch = yield* snapshot(c, other);
+      const details = branch.rooms.find((r) => r.id === other)!;
+      assert.equal(details.manager, supervisorId);
+      assert.equal(details.projectId, "a");
+      assert.equal(details.branch, "feature/one");
+      assert.equal(details.worktreePath, "/feature-one");
+      assert.equal(details.workspaceVersion, 3);
+      assert.isNull(details.origin);
+      assert.equal(branch.messages.length, original.messages.length - 1);
+      assert.isTrue(branch.messages.every((m) => m.copied && !m.recipient));
+      const copied = branch.messages.find((m) => m.body === first.body)!;
+      assert.notEqual(copied.seq, first.seq);
+      assert.equal(copied.originalText, first.originalText);
+      assert.deepEqual(copied.files, ["测试.txt"]);
+      assert.equal(branch.messages.at(-1)?.quote, copied.seq);
+      assert.equal(branch.scopes[0]?.access, "brief");
+      assert.isFalse(branch.scopes[0]?.messages);
+      assert.isFalse(branch.scopes[0]?.images);
+      assert.isEmpty(branch.plans);
+      assert.isEmpty(branch.inbox);
+      assert.isEmpty(branch.workThreads);
+      assert.isEmpty(branch.executions);
+      assert.equal(calls, 2);
+      assert.isTrue(
+        yield* Effect.isFailure(
+          c.command({
+            kind: "editMessage",
+            room: other,
+            seq: copied.seq,
+            revision: 0,
+            text: "不能修改副本",
+          }),
+        ),
+      );
+    }).pipe(Effect.provide(db)),
+);
+
+it.effect(
+  "rechecks all named members before releasing a queued quote after its permissions change",
+  () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      let delivered = 0;
+      const c = yield* setup((_text, _model, _project, _attachments, ctx) =>
+        Effect.gen(function* () {
+          if (ctx.manager) {
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(finish);
+          } else delivered++;
+          return { reply: "完成", invitations: [] };
+        }),
+      );
+      yield* c.command({ kind: "grant", enabled: true });
+      for (const [id, name] of [
+        [other, "前端"],
+        [secondaryId, "后端"],
+      ] as const) {
+        yield* c.command({ kind: "save", profile: { ...invite, name, id, model: null } });
+        yield* c.command({ kind: "member", room, person: id, join: true });
+      }
+      yield* c.command(request);
+      yield* Deferred.await(entered);
+      const current = c.subscribe(room).pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+      const state = yield* current;
+      yield* c.command({
+        ...request,
+        to: other,
+        requestId: room,
+        recipients: [other, secondaryId],
+        quote: state.messages.at(-1)!.seq,
+      });
+      const queued = yield* current;
+      const seq = queued.inbox[0]!;
+      yield* c.command({
+        kind: "queueMessage",
+        room,
+        seq,
+        action: "edit",
+        revision: 0,
+        text: "请一起核对",
+      });
+      yield* c.command({
+        kind: "scope",
+        room,
+        scope: { ...state.scopes.find((s) => s.person === secondaryId)!, messages: false },
+      });
+      yield* Deferred.succeed(finish, undefined);
+      const result = yield* snapshot(c);
+      assert.equal(delivered, 0);
+      assert.isEmpty(result.inbox);
+      assert.include(result.messages.at(-1)?.body, "权限已变化");
+      assert.deepEqual(result.messages.find((line) => line.seq === seq)?.recipients, [
+        other,
+        secondaryId,
+      ]);
     }).pipe(Effect.provide(db)),
 );

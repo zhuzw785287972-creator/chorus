@@ -4,6 +4,7 @@ import {
   AcpRegistryOperationError,
   type AcpRegistryProbeModel,
 } from "@t3tools/contracts/acpRegistry";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import type { CustomModelSetting } from "@t3tools/contracts/model";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
@@ -708,6 +709,110 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       environment,
       hostEnvironment,
     );
+    if (
+      hostEnvironment.T3CODE_COLLABORATION_DESKTOP === "1" &&
+      instanceId === "omp-local" &&
+      effectiveConfig.source === "local"
+    ) {
+      const { makeOmpCollaboration } = yield* Effect.promise(() => import("./ompCollaboration.ts"));
+      const omp = yield* makeOmpCollaboration(
+        instanceId,
+        effectiveConfig.commandPath,
+        yield* HostProcess.HomeDirectory,
+        hostEnvironment,
+      );
+      const check = Effect.gen(function* () {
+        const installed =
+          enabled &&
+          (yield* fileSystem
+            .exists(effectiveConfig.commandPath)
+            .pipe(Effect.orElseSucceed(() => false)));
+        const probe = installed ? yield* omp.probe : undefined;
+        const result = probe === "login" ? undefined : probe;
+        const ready = !!result?.models.length;
+        return {
+          ...baseSnapshot({
+            ...identity,
+            settings: effectiveConfig,
+            checkedAt: yield* Effect.map(DateTime.now, DateTime.formatIso),
+            installed,
+            version: result?.agentVersion ?? null,
+            status: ready ? "ready" : installed ? "warning" : "error",
+            auth: { status: probe === "login" ? "unauthenticated" : "unknown" },
+            message:
+              probe === "login"
+                ? "请在本机 OMP 完成登录后刷新。"
+                : ready
+                  ? "沿用本机 OMP 配置，限文字与指定文件。"
+                  : installed
+                    ? "已找到 OMP，未检测到可隔离使用的本机模型。请检查 Bun 版本与本机模型配置。"
+                    : "未检测到 OMP。",
+          }),
+          setup: { canInstall: false, canAuthenticate: false },
+          models: ready ? modelsFromDiscovery(result, []) : [],
+          supportsTextGeneration: false,
+          collaborationAccess: "brief" as const,
+        };
+      });
+      const snapshot = yield* makeManagedServerProvider<
+        ProviderSnapshotSettings<AcpRegistrySettings>
+      >({
+        ...(yield* makeProviderSnapshotSettingsSource(effectiveConfig)),
+        resolveMaintenance: () => Effect.succeed(MAINTENANCE),
+        haveSettingsChanged: haveProviderSnapshotSettingsChanged,
+        initialSnapshot: () =>
+          buildInitialAcpRegistrySnapshot({ ...identity, settings: effectiveConfig }).pipe(
+            Effect.map((initial) => ({
+              ...initial,
+              models: [],
+              collaborationAccess: "brief" as const,
+            })),
+          ),
+        checkProvider: check.pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        ),
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderDriverError({
+              driver: DRIVER_KIND,
+              instanceId,
+              detail: "无法加载本机 OMP。",
+              cause,
+            }),
+        ),
+      );
+      const unavailable = () =>
+        Effect.fail(
+          new TextGenerationError({ operation: "omp-local", detail: "本机 OMP 只用于协作会话。" }),
+        );
+      return {
+        instanceId,
+        driverKind: DRIVER_KIND,
+        continuationIdentity,
+        displayName,
+        accentColor,
+        enabled,
+        snapshot,
+        invalidateCaches: omp.invalidateCaches,
+        orchestrationAdapter: yield* makeLazyProviderAdapter({
+          instanceId,
+          driver: DRIVER_KIND,
+          planSelectionTransition: (transition) =>
+            Effect.succeed(acpSelectionTransition(transition)),
+          loadModule: () => import("./ompCollaboration.ts"),
+          create: () => omp.makeAdapter,
+        }),
+        textGeneration: {
+          generateTranscriptionPostProcessing: unavailable,
+          generateCommitMessage: unavailable,
+          generatePrContent: unavailable,
+          generateBranchName: unavailable,
+          generateThreadTitle: unavailable,
+          generateReviewGuide: unavailable,
+        },
+      } satisfies ProviderInstance;
+    }
     const orchestrationAdapter = yield* makeLazyProviderAdapter({
       instanceId,
       driver: DRIVER_KIND,

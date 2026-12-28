@@ -31,7 +31,6 @@ import {
 } from "@t3tools/provider-core/server/textGenerationUtils";
 import {
   codexModelFamily,
-  getProviderOptionCurrentValue,
   getModelSelectionStringOptionValue,
   readCustomModelEntries,
 } from "@t3tools/shared/model";
@@ -77,14 +76,11 @@ const CODEX_THREAD_SOURCE = {
   generateBranchName: "branch_name",
   generateReviewGuide: "review_guide",
   generateTranscriptionPostProcessing: "transcription_post_processing",
-} as const satisfies Record<
-  Exclude<TextGenerationOperations.Operation, "generateCollaboration">,
-  string
->;
+} as const satisfies Record<TextGenerationOperations.Operation, string>;
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (
   snapshot: CodexTextGenerationSnapshot,
-  operation: keyof typeof CODEX_THREAD_SOURCE,
+  operation: TextGenerationOperations.Operation,
 ) => {
   const version =
     snapshot.installedVersion !== undefined ? snapshot.installedVersion : snapshot.version;
@@ -277,11 +273,6 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     S["DecodingServices"]
   > {
     const imagePaths = yield* materializeImageAttachments(attachments);
-    if (operation === "generateCollaboration" && imagePaths.length !== (attachments?.length ?? 0))
-      return yield* new TextGenerationError({
-        operation: operation,
-        detail: "The selected model cannot receive all attached images.",
-      });
     const schemaJson = yield* encodeJsonForOperation(
       operation,
       toJsonSchemaObject(outputSchemaJson),
@@ -315,29 +306,19 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         )?.slug ??
         listed.find((candidate) => codexModelFamily(candidate.slug) === requestedFamily)?.slug;
       const model =
-        operation === "generateCollaboration"
-          ? requestedModel
-          : (matchedModel ??
-            listed.find((candidate) => candidate.isDefault)?.slug ??
-            listed.find((candidate) => !candidate.isLegacy)?.slug ??
-            listed[0]?.slug ??
-            requestedModel);
+        matchedModel ??
+        listed.find((candidate) => candidate.isDefault)?.slug ??
+        listed.find((candidate) => !candidate.isLegacy)?.slug ??
+        listed[0]?.slug ??
+        requestedModel;
       // The selection's options were chosen for the requested model and may not fit a fallback.
       const fellBack = matchedModel === undefined && model !== requestedModel;
       const launchArgs = resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
-      const chatDefault =
-        operation === "generateCollaboration"
-          ? getProviderOptionCurrentValue(
-              models
-                .find((m) => m.slug === model)
-                ?.capabilities?.optionDescriptors?.find((d) => d.id === "reasoningEffort"),
-            )
-          : undefined;
       const reasoningEffort =
         (fellBack
           ? undefined
           : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
-        (typeof chatDefault === "string" ? chatDefault : DEFAULT_TEXT_GENERATION_REASONING_EFFORT);
+        DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
       const serviceTier =
         resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
       const binary = effectiveConfig.binaryPath || "codex";
@@ -388,18 +369,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           // After launch args, so a launch arg's enabled=true cannot turn a server back on.
           ...codexMcpServerOffFlags(enabledMcpServers),
           "--ephemeral",
-          ...(operation === "generateCollaboration"
-            ? [
-                "-c",
-                "features.shell_tool=false",
-                "-c",
-                "features.multi_agent=false",
-                "-c",
-                'web_search="disabled"',
-                "-c",
-                "features.memories=false",
-              ]
-            : codexThreadSourceArgs(snapshot, operation)),
+          ...codexThreadSourceArgs(snapshot, operation),
           "--skip-git-repo-check",
           "-s",
           "read-only",
@@ -515,6 +485,5 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
 
   return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
     enforcesOutputSchema: true,
-    supportsChatImages: true,
   });
 });

@@ -1104,6 +1104,22 @@ it.layer(
         message: "ACP discovery failed.",
       } satisfies ServerProvider;
 
+      // 本机受限适配器以本次实际探测为准，不继承占位或已移除的模型。
+      assert.deepStrictEqual(
+        ProviderRegistry.mergeProviderSnapshot(checkingProvider, {
+          ...previousProvider,
+          collaborationAccess: "brief",
+        }).models,
+        previousProvider.models,
+      );
+      assert.deepStrictEqual(
+        ProviderRegistry.mergeProviderSnapshot(previousProvider, {
+          ...failedProbeProvider,
+          collaborationAccess: "brief",
+          models: [],
+        }).models,
+        [],
+      );
       assert.deepStrictEqual(
         ProviderRegistry.mergeProviderSnapshot(previousProvider, checkingProvider).models,
         [

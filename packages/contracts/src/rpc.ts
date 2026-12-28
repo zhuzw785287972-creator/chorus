@@ -1,4 +1,12 @@
-import { CollaborationCommand, CollaborationError, CollaborationState } from "./collaboration.ts";
+import {
+  CollaborationCommand,
+  CollaborationError,
+  CollaborationState,
+  CollaborationWindow,
+  DeliveryRequest,
+  DeliveryPreview,
+  UsageEntry,
+} from "./collaboration.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -253,6 +261,7 @@ import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
+  GuestShareListResult,
 } from "./guestShare.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
@@ -724,6 +733,9 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  collaborationDelivery: "collaboration.delivery",
+  collaborationUsage: "collaboration.usage",
+  collaborationSearch: "collaboration.search",
   collaborationSubscribe: "collaboration.subscribe",
   collaborationCommand: "collaboration.command",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
@@ -738,6 +750,7 @@ export const WS_METHODS = {
   secretsStorePasted: "secrets.storePasted",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
+  guestShareList: "guestShare.list",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -2728,8 +2741,38 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsCollaborationDeliveryRpc = Rpc.make(WS_METHODS.collaborationDelivery, {
+  payload: DeliveryRequest,
+  success: DeliveryPreview,
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+});
+
+const WsCollaborationUsageRpc = Rpc.make(WS_METHODS.collaborationUsage, {
+  payload: Schema.Struct({
+    room: Schema.String,
+    scope: Schema.Literals(["current", "linked", "all"]),
+    before: Schema.optionalKey(Schema.Int),
+  }),
+  success: Schema.Struct({ entries: Schema.Array(UsageEntry), next: Schema.NullOr(Schema.Int) }),
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+});
+const WsCollaborationSearchRpc = Rpc.make(WS_METHODS.collaborationSearch, {
+  payload: Schema.Struct({
+    query: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+    before: Schema.optionalKey(Schema.Int),
+  }),
+  success: Schema.Array(
+    Schema.Struct({
+      seq: Schema.Int,
+      room: Schema.String,
+      name: Schema.String,
+      excerpt: Schema.String,
+    }),
+  ),
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+});
 const WsCollaborationSubscribeRpc = Rpc.make(WS_METHODS.collaborationSubscribe, {
-  payload: Schema.Struct({ room: Schema.String }),
+  payload: Schema.Struct({ room: Schema.String, window: Schema.optionalKey(CollaborationWindow) }),
   success: CollaborationState,
   error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
   stream: true,
@@ -2763,6 +2806,12 @@ const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
   error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
+});
+
+const WsGuestShareListRpc = Rpc.make(WS_METHODS.guestShareList, {
+  payload: Schema.Struct({}),
+  success: GuestShareListResult,
+  error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
 });
 
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
@@ -2835,6 +2884,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,
   WsGuestShareCreateRpc,
+  WsGuestShareListRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
@@ -2922,6 +2972,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsScheduledTasksSubscribeRpc,
+  WsCollaborationDeliveryRpc,
+  WsCollaborationUsageRpc,
+  WsCollaborationSearchRpc,
   WsCollaborationSubscribeRpc,
   WsCollaborationCommandRpc,
   WsHomeWidgetsSubscribeRpc,

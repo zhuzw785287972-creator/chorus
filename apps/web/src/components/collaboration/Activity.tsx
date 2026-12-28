@@ -1,5 +1,4 @@
 import {
-  localGrokId,
   type CollaborationState,
   type Execution,
   type WorkUpdate,
@@ -8,7 +7,9 @@ import { useGT } from "gt-react";
 import { Activity, ArrowUpRight, Square, MessageSquarePlus } from "lucide-react";
 import { randomUUID } from "../../lib/utils";
 import { Button, InlineButton } from "../ui/button";
+import { useCompanyProviders } from "./AgentModel";
 import { useCompany } from "./Workspace";
+import { CheckResults } from "./CheckResults";
 import s from "./workspace.module.css";
 
 export function UpdateStatus({ item }: { item: WorkUpdate }) {
@@ -18,7 +19,7 @@ export function UpdateStatus({ item }: { item: WorkUpdate }) {
     sent: item.kind === "stop" ? gt`停止请求已发送` : gt`已发出`,
     queued: gt`已排队 · 原会话下一轮`,
     read: gt`已送达`,
-    confirmed: gt`员工已确认`,
+    confirmed: gt`Agent 已确认`,
     late: gt`未送达`,
     uncertain: gt`送达待核实`,
     stopped: gt`已停止`,
@@ -35,15 +36,23 @@ export function UpdateStatus({ item }: { item: WorkUpdate }) {
   );
 }
 
-type Actions = { run: Execution; onAppend: (id: string) => void };
-export function WorkActions({ run, onAppend }: Actions) {
+type Actions = {
+  run: Pick<Execution, "id" | "name" | "mode" | "runId" | "state">;
+  onAppend: (id: string) => void;
+  linked?: { room: string; stopping: boolean };
+};
+export function WorkActions({ run, onAppend, linked }: Actions) {
   const { data, send } = useCompany();
   const gt = useGT();
   if (!data || !run.runId || run.state !== "running") return null;
-  const stopping = data.updates.some(
-    (i) =>
-      i.execution === run.id && i.kind === "stop" && (i.state === "pending" || i.state === "sent"),
-  );
+  const stopping =
+    linked?.stopping ||
+    data.updates.some(
+      (i) =>
+        i.execution === run.id &&
+        i.kind === "stop" &&
+        (i.state === "pending" || i.state === "sent"),
+    );
   return (
     <div className="flex flex-wrap items-center gap-1" data-running={run.id}>
       {run.mode !== "supervisor" && data.enabled && !stopping && (
@@ -67,6 +76,7 @@ export function WorkActions({ run, onAppend }: Actions) {
             kind: "adjust",
             action: "stop",
             room: data.room,
+            ...(linked ? { targetRoom: linked.room } : {}),
             execution: run.id,
             requestId: randomUUID(),
           })
@@ -119,15 +129,7 @@ function Evidence({
           <pre className="mt-2 max-h-60 overflow-auto font-mono text-xs">{item.diff}</pre>
         </details>
       )}
-      {item.checks.map((check) => (
-        <details key={check.argv.join(" ")} open={check.exit !== 0}>
-          <summary className="cursor-pointer text-foreground">
-            {check.argv.join(" ")} ·{" "}
-            {check.exit === null ? gt`无有效退出码` : gt`退出码 ${{ code: check.exit }}`}
-          </summary>
-          <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap">{check.output}</pre>
-        </details>
-      ))}
+      <CheckResults checks={item.checks} />
     </div>
   );
 }
@@ -140,12 +142,14 @@ type Props = {
 };
 export function ActivityLog({ data, open, jump, onAppend }: Props) {
   const gt = useGT();
+  const { instance, agentName } = useCompanyProviders();
+  const global = data.rooms.find((room) => room.id === data.room)?.global;
   const modes: Record<string, string> = {
     read: gt`只读`,
     edit: gt`开发`,
     review: gt`只读评审`,
     test: gt`验收`,
-    supervisor: gt`主管`,
+    supervisor: gt`助理`,
   };
   const status = {
     queued: gt`已排队`,
@@ -228,20 +232,22 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
                       )}
                     </span>
                   ))}
-                  {x.requested.instanceId === localGrokId && (
-                    <span>{gt`本机 Grok Build · 支持停止、原会话排队和指定文件，不能浏览整个项目或即时追加。`}</span>
+                  {!global && instance(x.requested)?.snapshot.collaborationAccess === "brief" && (
+                    <span>{gt`${{ agent: agentName(x.requested) }} · 支持停止、原会话排队和指定文件，不能浏览整个项目或即时追加。`}</span>
                   )}
                   {x.ruleVersion && <span>{gt`SOUL · v${{ n: x.ruleVersion }}`}</span>}
-                  <span>
-                    {gt`资料范围`} ·{" "}
-                    {x.access === "selected"
-                      ? gt`指定文件`
-                      : x.access === "brief"
-                        ? gt`仅指令`
-                        : x.access === "project"
-                          ? gt`项目只读`
-                          : gt`历史记录`}
-                  </span>
+                  {!global && (
+                    <span>
+                      {gt`资料范围`} ·{" "}
+                      {x.access === "selected"
+                        ? gt`指定文件`
+                        : x.access === "brief"
+                          ? gt`仅指令`
+                          : x.access === "project"
+                            ? gt`项目只读`
+                            : gt`历史记录`}
+                    </span>
+                  )}
                   {x.materials.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {x.materials.map((seq) => (
@@ -271,7 +277,7 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
                       )}
                     </div>
                   )}
-                  <code className="select-text">{x.workspace}</code>
+                  {!global && <code className="select-text">{x.workspace}</code>}
                   <Evidence
                     run={x}
                     latest={x.plan ? versions.get(x.plan) : undefined}

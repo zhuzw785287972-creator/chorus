@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   ThreadManagementService,
+  type ThreadManagementServiceShape,
   isActiveRun,
   latestSteerableRun,
 } from "../orchestration-v2/ThreadManagementService.ts";
@@ -24,6 +25,10 @@ export type ControlInput = {
   text: string;
 };
 export interface Controls {
+  finalReply: (
+    target: { projectId: ProjectId; threadId: ThreadId },
+    runId: RunId,
+  ) => Effect.Effect<string | undefined, CollaborationError>;
   deliver: (input: ControlInput) => Effect.Effect<Delivery>;
   read: (input: ControlInput) => Effect.Effect<boolean>;
 }
@@ -37,7 +42,33 @@ export const queuedControls: Controls = {
       action === "stop" ? receipt("failed", "当前实例不能停止运行。") : receipt("queued"),
     ),
   read: () => Effect.succeed(false),
+  finalReply: () => Effect.undefined,
 };
+export const selectFinalReply = (
+  messages: readonly { runId: string | null; streaming: boolean; text: string }[],
+  runId: string,
+) => messages.findLast((m) => m.runId === runId && !m.streaming && m.text.trim())?.text.trim();
+
+export const nativeFinalReply =
+  (threads: ThreadManagementServiceShape): Controls["finalReply"] =>
+  (target, runId) =>
+    threads
+      .getProjectThreadRecords(target, ["messages"], {
+        messageRoles: ["assistant"],
+        messageRunIds: [runId],
+      })
+      .pipe(
+        Effect.map(({ messages }) => selectFinalReply(messages, runId)),
+        Effect.tapError((cause) => Effect.logWarning("读取原生会话回复失败", target, runId, cause)),
+        Effect.mapError(
+          () =>
+            new CollaborationError({
+              uncertain: true,
+              message: "无法核实原生会话的回复，请查看原会话，未自动重发。",
+            }),
+        ),
+      );
+
 export const makeNativeControls = Effect.gen(function* () {
   const threads = yield* ThreadManagementService;
   const destination = ({ target, project, requestId }: ControlInput) => ({
@@ -128,7 +159,7 @@ export const makeNativeControls = Effect.gen(function* () {
         DateTime.toEpochMillis(u.completedAt) > DateTime.toEpochMillis(u.startedAt),
     );
   });
-  return { deliver, read };
+  return { deliver, read, finalReply: nativeFinalReply(threads) };
 });
 
 export const makeUpdates = Effect.fn("Collaboration.updates")(function* (
@@ -138,12 +169,17 @@ export const makeUpdates = Effect.fn("Collaboration.updates")(function* (
   const sql = yield* SqlClient.SqlClient;
   const list = (
     room: string,
-  ) => sql<WorkUpdate>`SELECT u.seq,u.execution,u.kind,u.state,u.reason,u.acknowledged,u.next_execution AS "nextExecution"
- FROM collaboration_updates u JOIN collaboration_executions x ON x.id=u.execution WHERE x.room=${room} ORDER BY u.seq`;
+  ) => sql<WorkUpdate>`SELECT CASE WHEN x.room=${room} THEN u.seq ELSE l.seq END AS seq,
+      u.execution,u.kind,u.state,u.reason,u.acknowledged,u.next_execution AS "nextExecution"
+    FROM collaboration_updates u JOIN collaboration_executions x ON x.id=u.execution
+    JOIN collaboration_rooms r ON r.id=x.room
+    LEFT JOIN collaboration_project_relays l ON l.target=u.seq AND l.kind='adjust'
+    WHERE x.room=${room} OR (r.origin=${room} AND r.deleted=0 AND l.seq>r.linked_after)
+    ORDER BY seq`;
   const inbox = Effect.fn("Collaboration.inbox")(function* (room: string) {
     return (yield* sql<{
       source: number;
-    }>`SELECT source FROM collaboration_wakes WHERE room=${room} AND consumed IS NULL AND failure IS NULL ORDER BY source`).map(
+    }>`SELECT source FROM collaboration_wakes WHERE room=${room} AND consumed IS NULL AND failure IS NULL ORDER BY priority DESC,source`).map(
       (w) => w.source,
     );
   });
@@ -198,7 +234,7 @@ export const makeUpdates = Effect.fn("Collaboration.updates")(function* (
       )
     )
       return yield* new CollaborationError({
-        message: "未核实本次补充是否送达，已暂停写入，请主管核对。",
+        message: "未核实本次补充是否送达，已暂停写入，请助理核对。",
       });
     return updates.filter((u) => u.state === "queued");
   });
@@ -212,9 +248,27 @@ export const makeUpdates = Effect.fn("Collaboration.updates")(function* (
       yield* sql`UPDATE collaboration_updates SET state='confirmed',acknowledged=${seq} WHERE seq=${marker} AND (execution=${id} OR next_execution=${id}) AND kind<>'stop' AND state IN ('sent','read','uncertain')`;
     }
   });
-  const stopped = (id: string) =>
-    sql`UPDATE collaboration_updates SET state='stopped' WHERE execution=${id} AND kind='stop' AND state IN ('pending','sent')`;
+  // 原执行出错或停止后，没有下一轮可接收排队补充，保留原文并说明未送达。
+  const finishFailed = (id: string, interrupted: boolean) =>
+    sql`UPDATE collaboration_updates
+      SET state=CASE WHEN kind='queue' THEN 'failed'
+        WHEN kind='stop' AND ${Number(interrupted)} THEN 'stopped' ELSE 'uncertain' END,
+        reason=CASE WHEN kind='queue' THEN '原运行已停止或出错，排队补充未发送。' ELSE reason END
+      WHERE execution=${id} AND (state='pending' OR (kind='stop' AND state='sent') OR (kind='queue' AND state='queued'))`;
+  const stopping = (id: string) =>
+    sql`SELECT 1 FROM collaboration_updates WHERE execution=${id} AND kind='stop' AND state IN ('pending','sent') LIMIT 1`;
   const link = (previous: string, id: string) =>
     sql`UPDATE collaboration_updates SET next_execution=${id},state='sent' WHERE execution=${previous} AND state='queued' AND next_execution IS NULL`;
-  return { list, inbox, register, deliver, wait, verify, acknowledge, stopped, link };
+  return {
+    list,
+    inbox,
+    register,
+    deliver,
+    wait,
+    verify,
+    acknowledge,
+    finishFailed,
+    stopping,
+    link,
+  };
 });

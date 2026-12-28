@@ -42,7 +42,6 @@ export class TextGeneration extends Context.Service<TextGeneration, ProviderText
 ) {}
 
 type TextGenerationOp =
-  | "generateCollaboration"
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
@@ -84,8 +83,7 @@ export const make = Effect.gen(function* () {
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
-    const chat = operation === "generateCollaboration";
-    const textGenerator = chat ? undefined : yield* textGenerators.runner(selection.instanceId);
+    const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {
       return yield* invoke(
@@ -117,32 +115,7 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
-    const exhausted = exhaustedUsageWindow(selected, now, selection.model);
-    if (chat) {
-      // 群聊身份绑定用户指定的实例，不跨账号或模型回退。
-      const settings = yield* serverSettings.getSettings.pipe(
-        Effect.mapError(
-          (cause) =>
-            new TextGenerationError({
-              operation,
-              detail: "Could not read project settings.",
-              cause,
-            }),
-        ),
-      );
-      if (
-        !selected ||
-        unusable ||
-        exhausted ||
-        !isProviderAvailable(selected) ||
-        !resolveProjectProviderInstanceEnabled(settings, projectId ?? null, selection.instanceId)
-      ) {
-        return yield* new TextGenerationError({
-          operation,
-          detail: "The selected model is unavailable for this project.",
-        });
-      }
-    } else if (unusable || exhausted) {
+    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -201,15 +174,6 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
-    generateCollaboration: Effect.fn("TextGeneration.generateCollaboration")(function (input) {
-      return generate(
-        "generateCollaboration",
-        input.modelSelection,
-        input.projectId,
-        (service, modelSelection) =>
-          TextGenerationOperations.generateCollaboration(service, { ...input, modelSelection }),
-      );
-    }),
     generateCommitMessage: Effect.fn("TextGeneration.generateCommitMessage")(function (input) {
       return generate(
         "generateCommitMessage",

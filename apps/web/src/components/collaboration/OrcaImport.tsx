@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import type { OrcaDirectory } from "@t3tools/contracts/ipc";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  collaborationAccess,
   localGrokId,
   supervisorId,
   type CollaborationState,
@@ -56,11 +57,14 @@ export function OrcaImport({
       (entry) =>
         entry.enabled &&
         entry.isAvailable &&
-        (row.agent === "codex"
-          ? entry.instanceId === "codex" && entry.driverKind === "codex"
-          : row.agent === "grok" &&
+        collaborationAccess(entry.snapshot) &&
+        ((row.agent === "codex" && entry.instanceId === "codex" && entry.driverKind === "codex") ||
+          (row.agent === "grok" &&
             entry.instanceId === localGrokId &&
-            entry.driverKind === "cursor"),
+            entry.driverKind === "cursor") ||
+          (row.agent === "omp" &&
+            entry.instanceId === "omp-local" &&
+            entry.driverKind === "acpRegistry")),
     );
     const checking =
       !entries.length ||
@@ -81,7 +85,7 @@ export function OrcaImport({
     const note =
       issue ??
       (supervisor
-        ? gt`仅更新主管 SOUL`
+        ? gt`仅更新助理 SOUL`
         : model === undefined
           ? !row.model
             ? gt`原档案未选模型`
@@ -90,7 +94,7 @@ export function OrcaImport({
               : gt`模型未匹配`
           : model
             ? agentName(model) + " · " + modelName(model)
-            : gt`跟随主管`);
+            : gt`跟随助理`);
     return { row, supervisor, model, issue, note, ready, selected, checking };
   };
   const rows = source.profiles.map(mapping);
@@ -121,14 +125,14 @@ export function OrcaImport({
   if (source.error || !active)
     return (
       <div className="p-6" role="alert">
-        {source.error ?? gt`没有可导入的员工`}
+        {source.error ?? gt`没有可导入的 Agent`}
       </div>
     );
   const { row, supervisor, model, note, issue } = active;
   return (
     <>
       <div className="border-b px-5 py-3 text-xs leading-5 text-muted-foreground">
-        {gt`仅预览本机档案。不会迁移账号、授权、对话或正在进行的工作。未填写岗位时沿用员工名称。`}
+        {gt`仅预览本机档案。不会迁移账号、授权、对话或正在进行的工作。未填写岗位时沿用 Agent 名称。`}
       </div>
       <div className="grid grid-cols-[minmax(235px,38%)_minmax(0,1fr)] max-sm:grid-cols-1">
         <div className="flex h-[min(54vh,505px)] flex-col gap-1 overflow-auto border-r bg-muted/20 p-3 max-sm:h-48">
@@ -145,7 +149,7 @@ export function OrcaImport({
                 }));
               }}
             >
-              {allSelected ? gt`取消全选` : gt`全选可导入员工`}
+              {allSelected ? gt`取消全选` : gt`全选可导入的 Agent`}
             </InlineButton>
           </div>
           {rows.map((x) => (
@@ -169,7 +173,7 @@ export function OrcaImport({
                 <span className="flex items-baseline justify-between gap-1">
                   <span className="truncate font-medium">{x.row.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {x.supervisor ? gt`主管` : (x.row.department ?? gt`未分配`)}
+                    {x.supervisor ? gt`助理` : (x.row.department ?? gt`未打标签`)}
                   </span>
                 </span>
                 <span
@@ -188,8 +192,8 @@ export function OrcaImport({
           <div className="flex flex-wrap items-baseline gap-x-3">
             <strong>{row.name}</strong>
             <span className={s.sm}>
-              {supervisor ? manager.role + " · " : row.name !== row.role ? row.role + " · " : ""}
-              {supervisor ? gt`默认主管` : (row.department ?? gt`未分配`)}
+              {!supervisor && row.name !== row.role ? row.role + " · " : ""}
+              {supervisor ? gt`助理` : (row.department ?? gt`未打标签`)}
             </span>
           </div>
           <div className="grid gap-1.5 text-xs text-muted-foreground">
@@ -201,9 +205,9 @@ export function OrcaImport({
             ) : supervisor ? (
               <>
                 <div>
-                  {gt`保留现有主管`}　{agentName(manager.model!)} · {modelName(manager.model!)}
+                  {gt`保留现有助理`}　{agentName(manager.model!)} · {modelName(manager.model!)}
                 </div>
-                <span className="text-warning-foreground">{gt`勾选主管将替换现有 SOUL。原版本可在历史中恢复，不会新增主管。`}</span>
+                <span className="text-warning-foreground">{gt`勾选助理将替换现有 SOUL。原版本可在历史中恢复，不会新增助理。`}</span>
                 <details>
                   <summary className="cursor-pointer">{gt`对照当前 SOUL`}</summary>
                   <div className="max-h-36 overflow-auto py-2 whitespace-pre-wrap select-text">
@@ -224,14 +228,14 @@ export function OrcaImport({
                   <InlineButton
                     disabled={busy}
                     onClick={() => change(row.id, { model: null })}
-                  >{gt`跟随主管`}</InlineButton>
+                  >{gt`跟随助理`}</InlineButton>
                 </div>
                 <span>
                   {model === undefined && (!active.checking || !row.model)
-                    ? gt`旧模型无法自动映射，请选用可用模型或明确选择跟随主管。`
+                    ? gt`旧模型无法自动映射，请选用可用模型或明确选择跟随助理。`
                     : note}
                 </span>
-                <span>{gt`这里配置日常模型。工作会话默认跟随主管，可在员工管理中单独调整。`}</span>
+                <span>{gt`这里配置日常模型。工作会话默认跟随助理，可在Agent 管理中单独调整。`}</span>
               </>
             )}
           </div>
@@ -243,8 +247,8 @@ export function OrcaImport({
       </div>
       <div className={s.foot}>
         <span data-left="" className="self-center text-xs text-muted-foreground">
-          {gt`新增 ${{ people: staff.length }} 位员工、${{ dept: departments.size }} 个部门`}
-          {lead ? " · " + gt`替换主管 SOUL` : ""}
+          {gt`新增 ${{ people: staff.length }} 个 Agent、${{ dept: departments.size }} 个标签`}
+          {lead ? " · " + gt`替换助理 SOUL` : ""}
         </span>
         <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>{gt`取消`}</Button>
         <Button

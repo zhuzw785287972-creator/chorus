@@ -6,10 +6,12 @@ import { defaultInclude, defineConfig } from "vite-plus";
 import { Rolldown } from "vite-plus/pack";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
+import { chorusUiPlugin } from "../../scripts/lib/chorus-ui.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
 
 const repoEnv = loadRepoEnv();
+const branding = repoEnv.T3CODE_COLLABORATION_DESKTOP === "1" ? [chorusUiPlugin()] : [];
 const domTests = ["src/preview/PickPreload.test.ts"];
 
 // Install only bundle externals; the server bundle already carries its dependency tree.
@@ -133,7 +135,7 @@ export default defineConfig({
       },
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
-      plugins: [rawAssets],
+      plugins: [rawAssets, ...branding],
       clean: true,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
@@ -149,6 +151,7 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       define: publicConfigDefine,
+      plugins: branding,
       entry: [
         "src/app/DesktopWaylandOutputWorker.ts",
         "src/backend/DesktopBackendRecoveryWorker.ts",

@@ -317,11 +317,6 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     // `claude -p` accepts images only as content blocks of a stream-json user message.
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
     const imageBlocks = textOnlyModels.has(apiModelId) ? [] : yield* readImageBlocks(attachments);
-    if (operation === "generateCollaboration" && imageBlocks.length !== (attachments?.length ?? 0))
-      return yield* new TextGenerationError({
-        operation: operation,
-        detail: "The selected model cannot receive all attached images.",
-      });
     const imageStdin =
       imageBlocks.length > 0
         ? `${yield* encodeJsonForOperation(
@@ -426,10 +421,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     const rawStdout = yield* runClaudeAttempt(true).pipe(
       // Text-only models (custom models behind Anthropic-compatible endpoints) reject image blocks.
       Effect.filterOrElse(
-        (result) =>
-          result.exitCode === 0 ||
-          imageStdin === undefined ||
-          operation === "generateCollaboration",
+        (result) => result.exitCode === 0 || imageStdin === undefined,
         (imageResult) =>
           runClaudeAttempt(false).pipe(
             Effect.tap((result) =>
@@ -507,6 +499,6 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     "ClaudeTextGeneration",
     <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
       Effect.scoped(runClaudeJson(request)),
-    { enforcesOutputSchema: true, supportsChatImages: true },
+    { enforcesOutputSchema: true },
   );
 });

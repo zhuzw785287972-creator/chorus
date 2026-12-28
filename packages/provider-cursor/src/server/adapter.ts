@@ -3321,6 +3321,11 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               const sdkRun = yield* agent.session
                 .send({
                   message,
+                  ...(local &&
+                  message === turnInput.message.text &&
+                  turnInput.fullPrompt !== undefined
+                    ? { fullPrompt: turnInput.fullPrompt }
+                    : {}),
                   summarize: compacted,
                   resume: resume === "native",
                   options: {

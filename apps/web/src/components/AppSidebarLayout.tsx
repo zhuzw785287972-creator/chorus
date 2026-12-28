@@ -519,11 +519,11 @@ export function AppSidebarLayout({
             </>
           ) : null}
           <GroupMemory>{children}</GroupMemory>
+          <BackgroundThreadAnnouncer />
+          <RecentThreadSwitcher />
+          <SidebarControl showSidebar={showSidebar} />
+          {isElectron ? <HistorySwipeNavigation /> : null}
         </CompanyWorkspace>
-        <BackgroundThreadAnnouncer />
-        <RecentThreadSwitcher />
-        <SidebarControl showSidebar={showSidebar} />
-        {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );

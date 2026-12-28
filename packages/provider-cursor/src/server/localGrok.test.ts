@@ -74,6 +74,22 @@ base_url="http://localhost:9999"`);
     expect(result({}, { modelUsage: { a: {}, b: {} } }).model).toBeUndefined();
     expect(result({}, { usage: undefined }).usage).toBeUndefined();
   });
+  it("only accepts a zero-token native status reply for the offline preflight", () => {
+    const check = (last: object) =>
+      grokResult(
+        [start, { ...end, modelUsage: {}, ...last }].map((v) => JSON.stringify(v)).join("\n"),
+        session,
+        model,
+        "pilot",
+        true,
+      );
+    const zero = { input_tokens: 0, output_tokens: 0 };
+    expect(check({ usage: zero }).usage?.totalTokens).toBe(0);
+    expect(() => check({ usage: undefined })).toThrow();
+    expect(() => check({ usage: end.usage })).toThrow();
+    expect(() => check({ usage: { ...zero, cache_read_input_tokens: 5 } })).toThrow();
+    expect(() => check({ usage: zero, modelUsage: { other: {} } })).toThrow();
+  });
   it("rejects wrong sessions, substituted requests, tool access, invalid receipts and partial results", () => {
     for (const first of [
       { session_id: "two" },

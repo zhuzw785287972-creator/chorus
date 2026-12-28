@@ -6,7 +6,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
-import { CollaborationError } from "@t3tools/contracts/collaboration";
+import { CollaborationError, MAX_SNAPSHOT_FILE_BYTES } from "@t3tools/contracts/collaboration";
 
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 export const fingerprint = (value: unknown) =>
@@ -75,7 +75,7 @@ async function fileText(root: string, file: string) {
   verify(
     info.isFile() &&
       info.nlink === 1 &&
-      info.size <= 2 * 1024 * 1024 &&
+      info.size <= MAX_SNAPSHOT_FILE_BYTES &&
       (await NodeFSP.realpath(full)) === full,
     "文件过大、非普通文件或存在链接，请缩小改动范围。",
   );

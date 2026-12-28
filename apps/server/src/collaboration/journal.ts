@@ -1,10 +1,10 @@
 import { validateChecks } from "./verification.ts";
 import { planPaths } from "./trees.ts";
+import { selectFiles } from "./quality.ts";
 import {
   CollaborationError,
   type CollaborationReply,
   type Execution,
-  ModelReceipts,
   PlanDocument,
   Capture,
   type Plan,
@@ -18,10 +18,12 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import { fingerprint } from "./files.ts";
+import { decodeReceipts, modelReceipts } from "./usage.ts";
+import { fingerprint, local } from "./files.ts";
+import { resolveGlobalWorkspace, resolveRoomWorkspace } from "./roomWorkspace.ts";
+import * as Option from "effect/Option";
 import { checkPlan, planBaseline, targetFor } from "./planFiles.ts";
 
-const decodeReceipts = Schema.decodeEffect(Schema.fromJsonString(ModelReceipts));
 const decodeCapture = Schema.decodeEffect(Schema.fromJsonString(Capture));
 const decodePlan = Schema.decodeEffect(Schema.fromJsonString(PlanDocument));
 const decodeSources = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Schema.Int)));
@@ -50,21 +52,45 @@ type StoredPlan = Pick<Plan, "approval" | "approvedAt" | "revoked" | "replacedBy
   document: string;
 };
 
-export const makeJournal = Effect.fn("Collaboration.journal")(function* (directory: string) {
+export const makeJournal = Effect.fn("Collaboration.journal")(function* (
+  directory: string,
+  scratchRoot?: Effect.Effect<Option.Option<string>>,
+) {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
-  const root = Effect.fn("Collaboration.root")(function* (room: string) {
+  const binding = Effect.fn("Collaboration.binding")(function* (room: string) {
     const [row] = yield* sql<{
       project: string;
-      root: string;
-    }>`SELECT project_id AS project,workspace_root AS root
-   FROM projection_projects WHERE deleted_at IS NULL AND project_id=(SELECT project_id FROM collaboration_rooms WHERE id=${room})`;
-    if (!row) return yield* fail("当前项目不存在。");
+      projectRoot: string;
+      global: number;
+      origin: string | null;
+      worktreePath: string | null;
+      branch: string | null;
+      workspaceVersion: number;
+    }>`SELECT p.project_id AS project,p.workspace_root AS "projectRoot",r.is_global AS "global",r.origin,
+      r.worktree_path AS "worktreePath",
+      r.branch,r.workspace_version AS "workspaceVersion" FROM collaboration_rooms r
+      JOIN projection_projects p ON p.project_id=r.project_id WHERE r.id=${room} AND p.deleted_at IS NULL`;
+    if (!row) return yield* fail("当前会话的项目不存在。");
     return row;
   });
-  const plans = Effect.fn("Collaboration.plans")(function* (room: string) {
+  const root = Effect.fn("Collaboration.root")(function* (room: string) {
+    const row = yield* binding(room);
+    if (row.global) {
+      if (!scratchRoot || !Option.contains(yield* scratchRoot, row.projectRoot))
+        return yield* fail("全局对话目录已变化，未切换到其他项目。");
+      const root = yield* local(() => resolveGlobalWorkspace(row.projectRoot, row.worktreePath));
+      return { ...row, root, branch: null };
+    }
+    const current = yield* local(() => resolveRoomWorkspace(row.projectRoot, row.worktreePath));
+    return { ...row, ...current };
+  });
+  const plans = Effect.fn("Collaboration.plans")(function* (room: string, linked = false) {
+    const selection = linked
+      ? sql`room IN (SELECT id FROM collaboration_rooms WHERE origin=${room})`
+      : sql`room=${room}`;
     const rows =
-      yield* sql<StoredPlan>`SELECT document,approval,approved_at AS "approvedAt",revoked,replaced_by AS "replacedBy" FROM collaboration_plans WHERE room=${room} ORDER BY seq`;
+      yield* sql<StoredPlan>`SELECT document,approval,approved_at AS "approvedAt",revoked,replaced_by AS "replacedBy" FROM collaboration_plans WHERE ${selection} ORDER BY seq`;
     return yield* Effect.forEach(rows, ({ document, ...status }) =>
       decodePlan(document).pipe(Effect.map((doc) => ({ ...doc, ...status }))),
     );
@@ -91,7 +117,7 @@ export const makeJournal = Effect.fn("Collaboration.journal")(function* (directo
       !(yield* sql`SELECT 1 FROM collaboration_members WHERE room=${room} AND person=${author}`)
         .length
     )
-      return yield* fail("只有本群主管可以提交方案和清单。");
+      return yield* fail("只有本群助理可以提交方案和清单。");
   });
   const update = Effect.fn("Collaboration.update")(function* (
     room: string,
@@ -108,7 +134,7 @@ export const makeJournal = Effect.fn("Collaboration.journal")(function* (directo
       return;
     const current = yield* list(room);
     if ((current?.version ?? 0) !== draft.base)
-      return yield* fail("主管清单已有新版本，请重新读取后再更新。");
+      return yield* fail("助理清单已有新版本，请重新读取后再更新。");
     let text = draft.text.trim();
     if (draft.before !== undefined) {
       const old = current?.text ?? "";
@@ -118,7 +144,7 @@ export const makeJournal = Effect.fn("Collaboration.journal")(function* (directo
       )
         return yield* fail("局部更新没有对应唯一的清单原文，保留已有内容。");
       text = old.replace(draft.before, () => draft.text);
-      if (text.length > 24000) return yield* fail("清单过长，请主管先整理现有内容。");
+      if (text.length > 24000) return yield* fail("清单过长，请助理先整理现有内容。");
     }
     if ((!current && !text) || text === current?.text) return;
     yield* references(room, [origin, ...draft.sources]);
@@ -164,7 +190,7 @@ export const makeJournal = Effect.fn("Collaboration.journal")(function* (directo
     if (previous)
       yield* sql`UPDATE collaboration_plans SET replaced_by=${seq} WHERE seq=${previous.seq}`;
   });
-  const permission = Effect.fn("Collaboration.permission")(function* (
+  const findPlan = Effect.fn("Collaboration.findPlan")(function* (
     room: string,
     seq: number,
     digest: string,
@@ -179,8 +205,21 @@ export const makeJournal = Effect.fn("Collaboration.journal")(function* (directo
       plan.digest !== digest
     )
       return yield* fail("方案不存在、已撤销或有新版本，请重新核对。");
+    return plan;
+  });
+  const permission = Effect.fn("Collaboration.permission")(function* (
+    room: string,
+    seq: number,
+    digest: string,
+    manager: string,
+  ) {
+    const plan = yield* findPlan(room, seq, digest, manager);
     const current = yield* root(room);
-    if (current.root !== plan.root || current.project !== plan.project)
+    if (
+      current.root !== plan.root ||
+      current.project !== plan.project ||
+      (plan.tree && (current.branch ?? "HEAD") !== plan.tree.branch)
+    )
       return yield* fail("方案与当前项目或工作树不匹配。");
     return plan;
   });
@@ -190,11 +229,13 @@ export const makeJournal = Effect.fn("Collaboration.journal")(function* (directo
     operator: string,
     version: number,
   ) {
-    yield* checkPlan(p);
+    const contents = yield* checkPlan(p);
     const at = yield* now;
     const approved =
       yield* sql`UPDATE collaboration_plans SET approval=${seq},approved_at=${at},operator=${operator} WHERE seq=${p.seq} AND approval IS NULL AND revoked IS NULL AND replaced_by IS NULL RETURNING seq`;
     if (!approved.length) return yield* fail("批准记录已变化。");
+    yield* sql`INSERT INTO collaboration_delivery_baselines(plan,contents,workspace_version)
+      SELECT ${p.seq},${yield* json(selectFiles(p.files, contents))},workspace_version FROM collaboration_rooms WHERE id=${p.room}`;
     yield* sql`INSERT INTO collaboration_wakes(source,room,manager,grant_version,plan) VALUES(${seq},${p.room},${p.manager},${version},${p.seq})`;
     return { ...p, approval: seq, approvedAt: at };
   });
@@ -204,7 +245,16 @@ export const makeJournal = Effect.fn("Collaboration.journal")(function* (directo
     const latest = yield* permission(p.room, p.seq, p.digest, p.manager);
     if (!p.approval || latest.approval !== p.approval) return yield* fail("该版方案尚未获准开发。");
   });
-  const executions = Effect.fn("Collaboration.executions")(function* (room: string) {
+  const executions = Effect.fn("Collaboration.executions")(function* (
+    room: string,
+    filter?: { result: number } | { reviews: true },
+  ) {
+    const selection = !filter
+      ? sql``
+      : "result" in filter
+        ? sql`AND x.result=${filter.result}`
+        : sql`AND x.result IS NOT NULL AND x.result<>0 AND x.state='ended'
+          AND x.capture IS NOT NULL AND x.mode IN ('review','test')`;
     const rows = yield* sql<
       Omit<Execution, "receipts" | "requested" | "sent" | "files" | "materials" | "capture"> & {
         receipts: string;
@@ -218,13 +268,8 @@ export const makeJournal = Effect.fn("Collaboration.journal")(function* (directo
     access,materials,capture,instruction,json_extract(profile,'$.ruleVersion') AS "ruleVersion",requested,
     COALESCE((SELECT json_extract(r.payload_json,'$.modelSelection') FROM orchestration_v2_projection_runs r
       WHERE r.thread_id=x.thread_id AND r.run_id=x.run_id),x.sent) AS sent,actual,files,workspace,thread_id AS "threadId",run_id AS "runId",result,reason,evidence,revision,
-     (SELECT json_group_array(json_object('id',t.provider_turn_id,'instanceId',a.provider_instance_id,
-              'model',json_extract(t.payload_json,'$.model'),'usage',json_extract(t.payload_json,'$.turnTokenUsage'))
-              ORDER BY a.attempt_ordinal,t.ordinal)
-      FROM orchestration_v2_projection_run_attempts a JOIN orchestration_v2_projection_provider_turns t
-      ON t.run_attempt_id=a.attempt_id AND t.thread_id=a.thread_id
-      WHERE a.run_id=x.run_id AND a.thread_id=x.thread_id AND a.provider_instance_id IS NOT NULL) AS receipts
-     FROM collaboration_executions x WHERE room=${room} ORDER BY rowid`;
+     ${modelReceipts(sql)} AS receipts
+     FROM collaboration_executions x WHERE room=${room} ${selection} ORDER BY rowid`;
     return yield* Effect.forEach(rows, (x) =>
       Effect.gen(function* () {
         const receipts = yield* decodeReceipts(x.receipts);
@@ -332,11 +377,13 @@ export const makeJournal = Effect.fn("Collaboration.journal")(function* (directo
       revision: string;
     }>`SELECT name,result,evidence,revision FROM collaboration_executions WHERE plan=${p.seq} AND revision IS NOT NULL ORDER BY result`;
   return {
+    binding,
     root,
     plans,
     list,
     update,
     submit,
+    findPlan,
     permission,
     approve,
     revoke,

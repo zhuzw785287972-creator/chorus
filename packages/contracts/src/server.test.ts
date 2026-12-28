@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { EnvironmentId, ProjectId } from "./baseSchemas.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
+import { collaborationAccess } from "./collaboration.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import type { ProviderOptionDescriptor } from "./model.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
@@ -64,6 +65,23 @@ const baseProviderSnapshot = {
   checkedAt: "2026-04-10T00:00:00.000Z",
   models: [],
 };
+
+it("only a usable provider can expose its declared collaboration access", () => {
+  const local = decodeServerProvider({
+    ...baseProviderSnapshot,
+    instanceId: "grok-local",
+    driver: "cursor",
+    auth: { status: "unknown" },
+    collaborationAccess: "brief",
+    models: [{ slug: "local", name: "Local", isCustom: false, capabilities: null }],
+  });
+  expect(collaborationAccess(local)).toBe("brief");
+  expect(collaborationAccess(decodeServerProvider(baseProviderSnapshot))).toBeUndefined();
+  expect(collaborationAccess({ ...local, enabled: false })).toBeUndefined();
+  expect(collaborationAccess({ ...local, installed: false })).toBeUndefined();
+  expect(collaborationAccess({ ...local, auth: { status: "unauthenticated" } })).toBeUndefined();
+  expect(collaborationAccess({ ...local, status: "error", modelsRetained: true })).toBeUndefined();
+});
 
 describe("provider status deltas", () => {
   it("send a provider's lists only when they change and rebuild the full list", () => {

@@ -28,6 +28,7 @@ import {
   useRef,
   useState,
   type RefObject,
+  type ReactNode,
 } from "react";
 
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
@@ -42,7 +43,16 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
+type MenuTriggerKind = ComposerTriggerKind | "member";
+
 export type ComposerCommandItem =
+  | {
+      id: string;
+      type: "member";
+      avatar: ReactNode;
+      label: string;
+      description: string;
+    }
   | {
       id: string;
       type: "path";
@@ -55,7 +65,7 @@ export type ComposerCommandItem =
   | {
       id: string;
       type: "slash-command";
-      command: ComposerSlashCommand;
+      command: ComposerSlashCommand | "new" | "search" | "skills";
       label: string;
       description: string;
     }
@@ -121,11 +131,11 @@ function isOwnFocusTarget(list: HTMLElement, listId: string, node: EventTarget |
 
 export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   listId: string;
-  composerFormRef: RefObject<HTMLFormElement | null>;
+  composerFormRef: RefObject<HTMLElement | null>;
   items: ComposerCommandItem[];
   resolvedTheme: "light" | "dark";
   isLoading: boolean;
-  triggerKind: ComposerTriggerKind | null;
+  triggerKind: MenuTriggerKind | null;
   emptyStateText?: string;
   activeItemId: string | null;
   onHighlightedItemChange: (itemId: string | null) => void;
@@ -303,7 +313,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
 const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   optionId: string;
   item: ComposerCommandItem;
-  triggerKind: ComposerTriggerKind | null;
+  triggerKind: MenuTriggerKind | null;
   resolvedTheme: "light" | "dark";
   isActive: boolean;
   descriptionDismissed: boolean;
@@ -356,6 +366,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         props.onSelect(props.item);
       }}
     >
+      {props.item.type === "member" ? props.item.avatar : null}
       {props.item.type === "path" ? (
         <PierreEntryIcon
           pathValue={props.item.path}
@@ -434,7 +445,8 @@ export function composerSuggestionOptionId(listId: string, itemId: string): stri
   return `${listId}-${encodeURIComponent(JSON.stringify(itemId))}`;
 }
 
-const LISTBOX_LABEL_BY_TRIGGER: Record<ComposerTriggerKind, string> = {
+const LISTBOX_LABEL_BY_TRIGGER: Record<MenuTriggerKind, string> = {
+  member: msg("群聊成员"),
   path: msg("Files and folders"),
   "pull-request": msg("Pull requests"),
   "slash-command": msg("Commands"),

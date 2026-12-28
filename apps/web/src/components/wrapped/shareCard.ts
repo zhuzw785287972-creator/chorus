@@ -1,5 +1,7 @@
 import type { WrappedReport } from "@t3tools/shared/wrappedReport";
 
+import { APP_BASE_NAME } from "../../branding";
+import { isChorus } from "../t3WordmarkPath";
 import { FAMILIES, familyColor, familyLogo, familyName, shownFamilies } from "./families";
 import {
   CARD_INSET,
@@ -102,7 +104,11 @@ export function buildShareCard(
     scale: markScale,
     fill: nameInk,
   });
-  o.push(text(codeX, nameBase, "Code", nameSize, 600, nameInk, { track: NAME_TRACK }));
+  o.push(
+    text(codeX, nameBase, isChorus ? APP_BASE_NAME : "Code", nameSize, 600, nameInk, {
+      track: NAME_TRACK,
+    }),
+  );
   o.push(
     text(W - edge - 8, nameBase, copy.wrapped, port ? 40 : 34, 600, nameDim, {
       anchor: "end",

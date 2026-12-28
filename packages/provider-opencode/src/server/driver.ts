@@ -1,4 +1,3 @@
-import { generateCollaboration } from "@t3tools/provider-core/server/textGenerationOperations";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
@@ -242,11 +241,6 @@ function selectOpenCodeRuntimeTextGeneration(
       byOpenCodeRuntime(resolve, {
         v1: v1.generateReviewGuide(input),
         v2: v2.generateReviewGuide(input),
-      }),
-    generateCollaboration: (input) =>
-      byOpenCodeRuntime(resolve, {
-        v1: generateCollaboration(v1, input),
-        v2: generateCollaboration(v2, input),
       }),
     generateTranscriptionPostProcessing: (input) =>
       byOpenCodeRuntime(resolve, {

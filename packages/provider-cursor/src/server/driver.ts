@@ -143,8 +143,11 @@ export const CursorDriver: ProviderDriver<
             cause,
           }),
       });
-      const checkProvider = Effect.gen(function* () {
-        const install = enabled ? yield* Effect.promise(() => readGrok(home)) : undefined;
+      const localSnapshot = Effect.fn("Grok.localSnapshot")(function* (phase: "initial" | "probe") {
+        const install =
+          enabled && phase === "probe"
+            ? yield* Effect.promise(() => readGrok(home, config.binaryPath))
+            : undefined;
         const capabilities = createModelCapabilities({ optionDescriptors: [] });
         const models = Array.from(install?.models.keys() ?? [], (slug) => ({
           slug,
@@ -172,11 +175,14 @@ export const CursorDriver: ProviderDriver<
               auth: { status: "unknown" },
               message: !enabled
                 ? "本机 Grok Build 已停用。"
-                : models.length
-                  ? "沿用本机 Grok 配置。协作会话仅支持文字和指定资料，可停止，补充消息顺序执行。"
-                  : "未找到本机 Grok CLI 或可用的回环模型配置。",
+                : phase === "initial"
+                  ? "正在检测本机 Grok Build。"
+                  : models.length
+                    ? "沿用本机 Grok 配置。协作会话仅支持文字和指定资料，可停止，补充消息顺序执行。"
+                    : "未找到本机 Grok CLI 或可用的回环模型配置。",
             },
           }),
+          collaborationAccess: "brief",
           setup: { canAuthenticate: false, canInstall: false },
         });
       });
@@ -185,8 +191,8 @@ export const CursorDriver: ProviderDriver<
         ...snapshotSettings,
         resolveMaintenance: () => Effect.succeed(MAINTENANCE_CAPABILITIES),
         haveSettingsChanged: haveProviderSnapshotSettingsChanged,
-        initialSnapshot: () => checkProvider,
-        checkProvider,
+        initialSnapshot: () => localSnapshot("initial"),
+        checkProvider: localSnapshot("probe"),
       }).pipe(
         Effect.mapError(
           (cause) =>
@@ -208,7 +214,7 @@ export const CursorDriver: ProviderDriver<
           makeCursorAdapter({ instanceId, environment: {} }).pipe(
             Effect.provideService(
               CursorAgentSdk.CursorAgentSdkRunner,
-              makeGrokRunner(home, root, random),
+              makeGrokRunner(home, root, random, config.binaryPath),
             ),
           ),
       });

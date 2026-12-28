@@ -7,9 +7,6 @@ import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
-import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
-import { useOwnerWindow } from "../../lib/ownerWindow";
-import { isPreviewFocused } from "../../lib/previewFocus";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import {
   draftRuntimeModeLimitsInstance,
@@ -87,7 +84,6 @@ import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
-import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import {
   detectPastedSecrets,
   pastedSecretReference,
@@ -104,6 +100,7 @@ import {
   resolveLocalFilePath,
 } from "./folderDrop";
 import { wslImagePasteReader } from "./composerFocusRedirect";
+import { useComposerPasteAsText } from "./useComposerPasteAsText";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
@@ -418,12 +415,6 @@ import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
-
-function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
-  const armed = Date.now() <= deadline.current;
-  deadline.current = 0;
-  return armed;
-}
 
 export interface ChatComposerHandle {
   focusAtEnd: () => void;
@@ -1481,7 +1472,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const footerStopRef = useRef<ComposerStopHandle>(null);
   const collapsedStopRef = useRef<ComposerStopHandle>(null);
-  const pasteAsTextShortcutUntilRef = useRef(0);
   const composerFormRef = useRef<HTMLFormElement>(null);
   const composerAttachInputRef = useRef<HTMLInputElement>(null);
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
@@ -1502,57 +1492,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
-  // The window that shows this composer: a thread pop-out's keys and focus are its own.
-  const view = useOwnerWindow();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to keydown, window blur and the desktop paste-as-text event to arm plain-text paste
-  useEffect(() => {
-    // A background composer listens on its own form, so it never hears the main composer's keys.
-    const target: EventTarget | null = backgroundThread ? composerFormRef.current : view;
-    if (target === null) return;
-    const armPasteAsTextShortcut = () => {
-      // Electron's menu action can precede paste; browsers deliver keydown first.
-      pasteAsTextShortcutUntilRef.current = Date.now() + 1_000;
-    };
-    const onKeyDown = (event: Event) => {
-      // A thread pop-out's keys are `KeyboardEvent`s of its own window.
-      const formWindow = composerFormRef.current?.ownerDocument.defaultView ?? window;
-      if (
-        event instanceof formWindow.KeyboardEvent &&
-        event.target instanceof Node &&
-        composerFormRef.current?.contains(event.target) &&
-        isPasteAsTextShortcut(event, isMacPlatform(navigator.platform))
-      ) {
-        armPasteAsTextShortcut();
-      }
-    };
-    const onBlur = () => {
-      pasteAsTextShortcutUntilRef.current = 0;
-    };
-    const onDesktopPasteAsText = () => {
-      const activeElement = view.document.activeElement;
-      const blocksPasteToFocus =
-        activeElement instanceof Element &&
-        activeElement.closest(
-          'input, textarea, select, button, a[href], summary, [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], [role="button"], [role="menuitem"], [role="option"]',
-        ) !== null;
-      // A background composer takes no paste-to-focus, so it arms only for its own focus.
-      if (
-        (activeElement instanceof Node && composerFormRef.current?.contains(activeElement)) ||
-        (!blocksPasteToFocus && !backgroundThread && !isPreviewFocused(view.document))
-      ) {
-        armPasteAsTextShortcut();
-      }
-    };
-    target.addEventListener(DESKTOP_PASTE_AS_TEXT_EVENT, onDesktopPasteAsText);
-    target.addEventListener("keydown", onKeyDown, true);
-    // An arm lasts a second, so a background composer can skip the window blur reset.
-    if (!backgroundThread) view.addEventListener("blur", onBlur);
-    return () => {
-      target.removeEventListener(DESKTOP_PASTE_AS_TEXT_EVENT, onDesktopPasteAsText);
-      target.removeEventListener("keydown", onKeyDown, true);
-      view.removeEventListener("blur", onBlur);
-    };
-  }, [backgroundThread, view]);
+  const consumePasteAsTextShortcut = useComposerPasteAsText(composerFormRef, backgroundThread);
 
   const composerSendState = deriveComposerSendState({
     prompt,
@@ -4360,7 +4300,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event.preventDefault();
       return;
     }
-    const bypassAutoAttachment = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
+    const bypassAutoAttachment = consumePasteAsTextShortcut();
     const routed = routeComposerPaste(event.clipboardData, bypassAutoAttachment, readClipboard, {
       trusted: event.isTrusted,
     });
@@ -4679,7 +4619,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertTextAtEnd: insertComposerTextAtEndStable,
       pasteTextAtEnd: (clipboardData, options) => {
         if (!canInsertComposerText) return false;
-        const shortcutArmed = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
+        const shortcutArmed = consumePasteAsTextShortcut();
         const bypassAutoAttachment = options.bypassAutoAttachment || shortcutArmed;
         const routed = routeComposerPasteStable(
           clipboardData,

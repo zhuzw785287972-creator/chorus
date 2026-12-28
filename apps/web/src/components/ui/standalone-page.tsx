@@ -1,3 +1,5 @@
+import { APP_BASE_NAME } from "../../branding";
+import { COLLABORATION_APP_NAME } from "../../branding.logic";
 import type { ReactNode } from "react";
 
 import { T3Wordmark } from "../T3Wordmark";
@@ -23,10 +25,18 @@ export function StandalonePageHeader({
   return (
     <>
       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
-        <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
-          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
-          <span className="text-lg font-medium tracking-tight">Code</span>
+        <span className="flex items-baseline gap-1.5" role="img" aria-label={APP_BASE_NAME}>
+          {APP_BASE_NAME === COLLABORATION_APP_NAME ? (
+            <span className="text-lg font-semibold tracking-tight text-foreground">
+              {APP_BASE_NAME}
+            </span>
+          ) : (
+            <>
+              <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
+              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+              <span className="text-lg font-medium tracking-tight">Code</span>
+            </>
+          )}
         </span>
         {context ? <span className="text-sm">{context}</span> : null}
       </div>

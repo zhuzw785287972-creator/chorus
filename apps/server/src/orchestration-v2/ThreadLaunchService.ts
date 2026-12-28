@@ -1,3 +1,4 @@
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import type { ResolvedTarget } from "../pullRequest/pullRequestTarget.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
@@ -43,7 +44,6 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -55,8 +55,6 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import {
   branchNameFromTitle,
-  buildTemporaryWorktreeBranchName,
-  flattenTemporaryWorktreeBranchName,
   formatGeneratedBranchName,
   isTemporaryWorktreeBranch,
 } from "@t3tools/shared/git";
@@ -73,14 +71,17 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
-import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import {
+  makeWorktreeSharedCheck,
+  temporaryBranchName,
+  resolveTemporaryBranchCollision,
+} from "./worktreeSetup.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 
@@ -373,8 +374,6 @@ const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
@@ -681,20 +680,7 @@ const make = Effect.gen(function* () {
       : null;
   });
 
-  const worktreeIsShared = Effect.fn("ThreadLaunchService.worktreeIsShared")(function* (
-    root: string,
-    owner: ThreadId,
-  ) {
-    const realPath = (target: string) =>
-      fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => path.resolve(target)));
-    const checkoutRoot = yield* realPath(root);
-    const bindings = yield* projections.getThreadWorktreePaths({ includeArchived: true });
-    for (const binding of bindings) {
-      if (binding.threadId === owner) continue;
-      if (isWithinRoot(path, yield* realPath(binding.worktreePath), checkoutRoot)) return true;
-    }
-    return false;
-  });
+  const worktreeIsShared = yield* makeWorktreeSharedCheck;
 
   const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")(function* (
     input: PreparationInput,
@@ -802,19 +788,7 @@ const make = Effect.gen(function* () {
         input.workspaceStrategy.type === "worktree" && requestedBranch === undefined;
       let branch: string | null;
       if (generatedTemporaryBranch) {
-        const uuid = yield* randomUuidV4;
-        branch = buildTemporaryWorktreeBranchName(() => uuid.replaceAll("-", ""));
-        const settings = yield* serverSettings.getSettings.pipe(
-          Effect.map((settings) => resolveProjectSettings(settings, input.projectId).settings),
-          Effect.orElseSucceed(() => null),
-        );
-        if (settings?.branchNamingMode === "static" || settings?.branchNamingMode === "custom") {
-          branch = formatGeneratedBranchName(branch.slice(-8), {
-            mode: settings.branchNamingMode,
-            prefix: settings.branchNamePrefix,
-            instructions: "",
-          });
-        }
+        branch = yield* temporaryBranchName(serverSettings.getSettings, input.projectId);
       } else {
         branch = yield* launchBranch(input.workspaceStrategy, project.workspaceRoot);
       }
@@ -822,9 +796,11 @@ const make = Effect.gen(function* () {
         input.workspaceStrategy.type === "existing_worktree"
           ? input.workspaceStrategy.worktreePath
           : null;
+      // 群聊已选定共享工作树，工作会话不能重命名它的分支。
+      const canRename = reused === undefined && !threadId.startsWith(workThreadPrefix);
       // The agent waits for this LLM call; start it now so it overlaps fetch, checkout and setup.
       const branchName =
-        reused === undefined &&
+        canRename &&
         initialMessage !== undefined &&
         (input.workspaceStrategy.type === "worktree" || worktreePath !== null) &&
         branch !== null &&
@@ -932,22 +908,12 @@ const make = Effect.gen(function* () {
           projectIsRepository &&
           (generatedTemporaryBranch || isTemporaryWorktreeBranch(branch))
         ) {
-          const parts = branch.split("/");
-          for (let depth = 1; depth < parts.length; depth++) {
-            if (
-              yield* git
-                .hasCommit({
-                  cwd: project.workspaceRoot,
-                  refName: `refs/heads/${parts.slice(0, depth).join("/")}`,
-                })
-                .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)))
-            ) {
-              branch = generatedTemporaryBranch
-                ? branch.replaceAll("/", "-")
-                : flattenTemporaryWorktreeBranchName(branch);
-              break;
-            }
-          }
+          branch = yield* resolveTemporaryBranchCollision(
+            git,
+            project.workspaceRoot,
+            branch,
+            generatedTemporaryBranch,
+          ).pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
         }
         yield* setupTracker.stageStatus(threadId, "checkout", "running");
         // Set when a repository the project only contains could not get its worktree.
@@ -1112,7 +1078,7 @@ const make = Effect.gen(function* () {
       }
 
       if (
-        reused === undefined &&
+        canRename &&
         worktreePath !== null &&
         branch !== null &&
         initialMessage !== undefined &&

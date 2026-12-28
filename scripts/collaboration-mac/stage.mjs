@@ -75,7 +75,8 @@ NodeFS.writeFileSync(
   NodePath.join(app, "package.json"),
   JSON.stringify(
     {
-      name: "yanfa-collaboration",
+      name: "chorus",
+      dataDirectoryName: process.env.RD_DATA_NAME,
       productName: process.env.RD_NAME,
       appId: process.env.RD_ID,
       version,

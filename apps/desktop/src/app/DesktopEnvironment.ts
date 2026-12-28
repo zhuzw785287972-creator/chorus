@@ -1,4 +1,4 @@
-import { collaborationDesktop } from "./CollaborationBuild.ts";
+import { APP_BASE_NAME, collaborationDesktop } from "./CollaborationBuild.ts";
 import type {
   DesktopAppBranding,
   DesktopAppStageLabel,
@@ -89,8 +89,6 @@ export class DesktopEnvironment extends Context.Service<
     readonly resolveResourcePathCandidates: (fileName: string) => readonly string[];
   }
 >()("@t3tools/desktop/app/DesktopEnvironment") {}
-
-const APP_BASE_NAME = collaborationDesktop ? "研发协作台" : "T3 Code";
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;

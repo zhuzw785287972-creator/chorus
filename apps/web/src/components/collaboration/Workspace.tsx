@@ -1,28 +1,44 @@
-import { createContext, use, useState, type ReactNode } from "react";
+import { useRoomDrafts } from "./roomDrafts";
+import { COLLABORATION_APP_NAME } from "../../branding.logic";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
+import * as Schema from "effect/Schema";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import {
+  createContext,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { getMessages, useGT, useMessages } from "gt-react";
-import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
+  AuthAccessWriteScope,
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+} from "@t3tools/contracts/auth";
+import {
+  collaborationAccess,
   supervisorId,
   type CollaborationCommand,
+  type CollaborationWindow,
+  type CollaborationState,
   type Profile,
 } from "@t3tools/contracts/collaboration";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
+  ArrowRight,
   Bot,
-  ChevronsUpDown,
-  ChevronRight,
-  ChevronDown,
-  CircleDot,
-  FolderPlus,
+  ShieldCheck,
+  FolderGit,
   GitBranch,
-  MessageSquare,
   MessagesSquare,
   Moon,
-  Plus,
-  Search,
-  SquarePen,
   Sun,
   Users,
   TerminalSquare,
@@ -31,76 +47,121 @@ import {
 import { openCommandPalette } from "../../commandPaletteBus";
 import { isElectron } from "../../env";
 import { useTheme } from "../../hooks/useTheme";
-import { usePrimarySettings } from "../../hooks/useSettings";
 import { randomUUID } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId, useEnvironmentConnected } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { vcsEnvironment } from "../../state/vcs";
-import { formatDayAwareTimestamp } from "../../timestampFormat";
+import { vcsBranchRevalidation, vcsEnvironment } from "../../state/vcs";
 import { ProjectFavicon } from "../ProjectFavicon";
 import ThreadSidebar from "../Sidebar";
 import { SidebarChromeHeader, SidebarChromeFooter } from "../sidebar/SidebarChrome";
 import { SidebarFolderDrop } from "../sidebar/SidebarFolderDrop";
 import type { SidebarRouteReveal } from "../sidebar/routeReveal";
 import { Button } from "../ui/button";
-import { Command, CommandInput, CommandItem, CommandList } from "../ui/command";
-import { useSidebarMobile } from "../ui/sidebar";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { RoomSearch } from "./RoomSearch";
+import { SidebarInset, useSidebarMobile } from "../ui/sidebar";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import chorusIcon from "../../../../../assets/chorus/icon.png";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { projectEnvironment } from "../../state/projects";
+import { AgentModel, useCompanyProviders } from "./AgentModel";
+import { resolveDefaultProviderModelSelection } from "../../providerInstances";
 import { Avatar, Directory, Modal } from "./Directory";
 import type { Selection } from "./WorkSessions";
 import s from "./workspace.module.css";
+import { RoomList } from "./RoomList";
+import { roomView, unusedRoom } from "./roomSections";
 
 type Draft = {
+  model?: ModelSelection | null | undefined;
+  submitting?: boolean | undefined;
+  targetRoom?: string | undefined;
+  prepareWorktree?:
+    | {
+        baseBranch: string;
+        startFromOrigin: boolean;
+        workspaceVersion: number;
+      }
+    | undefined;
   requestId?: string | undefined;
   cursor?: number;
   text: string;
-  files: readonly (string | File)[];
-  quote?: number | undefined;
+  files: readonly File[];
+  quote?: Pick<CollaborationState["messages"][number], "seq" | "name" | "body"> | undefined;
   execution?: string | undefined;
   queued?: boolean | undefined;
 };
 
 // Keep unsent group messages and employee tabs when native routes replace the chat view.
-function useGroupMemoryState() {
-  const drafts = useState<Record<string, Draft>>({});
+function useGroupMemoryState(scope: string) {
+  const drafts = useRoomDrafts(scope);
   const sessions = useState<Record<string, Selection>>({});
   return { drafts, sessions };
 }
 const Memory = createContext<ReturnType<typeof useGroupMemoryState> | null>(null);
 export function GroupMemory({ children }: { children: ReactNode }) {
-  const state = useGroupMemoryState();
+  const { environmentId, allowed } = useCompany();
+  const scope = allowed && environmentId ? String(environmentId) : "";
+  return (
+    <GroupMemoryScope key={scope} scope={scope}>
+      {children}
+    </GroupMemoryScope>
+  );
+}
+function GroupMemoryScope({ children, scope }: { children: ReactNode; scope: string }) {
+  const state = useGroupMemoryState(scope);
+  const { draftRef } = useCompany();
+  const [drafts] = state.drafts;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the sidebar command registry in sync without repainting it on every keystroke.
+  useLayoutEffect(() => {
+    draftRef.current = drafts;
+  }, [draftRef, drafts]);
   return <Memory value={state}>{children}</Memory>;
 }
 export function useGroupMemory() {
   return use(Memory)!;
 }
 export type { Draft };
-type Panel =
-  | "members"
-  | "chooseManager"
-  | "company"
-  | "owner"
-  | "directory"
-  | "project"
-  | "search"
-  | Profile;
-export function Branch({ project }: { project: EnvironmentProject }) {
+type Panel = "members" | "company" | "owner" | "directory" | "project" | "search" | Profile;
+export function Branch({
+  project,
+  room,
+}: {
+  project: EnvironmentProject;
+  room: CollaborationState["rooms"][number];
+}) {
   const gt = useGT();
-  const { data } = useEnvironmentQuery(
-    vcsEnvironment.branch({
-      environmentId: project.environmentId,
-      input: { cwd: project.workspaceRoot },
-    }),
+  const cwd = room.worktreePath ?? project.workspaceRoot;
+  const environmentId = project.environmentId;
+  const { data, error } = useEnvironmentQuery(
+    vcsEnvironment.branch({ environmentId, input: { cwd } }),
   );
+  useAtomMount(vcsBranchRevalidation({ environmentId, cwd }));
   return (
     <>
-      <GitBranch size={13} />
-      <span className={s.cut + " " + s.fill}>{data?.refName ?? gt`当前工作树`}</span>
+      {room.worktreePath ? <FolderGit size={13} /> : <GitBranch size={13} />}
+      <SharedTooltipTrigger
+        side="right"
+        label={cwd}
+        render={
+          <span className={s.cut + " " + s.fill}>
+            {data?.isRepo === false || error
+              ? room.worktreePath
+                ? gt`工作树不可用`
+                : gt`项目目录`
+              : ((data ? data.refName : room.branch) ?? gt`当前工作树`)}
+          </span>
+        }
+      />
     </>
   );
 }
@@ -114,12 +175,15 @@ export function ProjectLabel({ project }: { project: EnvironmentProject }) {
   );
 }
 
+const CollapsedSections = Schema.Array(Schema.String);
+
 function useCompanyState(enabled: boolean) {
   const environmentId = usePrimaryEnvironmentId();
   const connected = useEnvironmentConnected(environmentId);
   const gt = useGT();
   const access = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const allowed = enabled && access && read;
   const routeRoom = useLocation({
     select: ({ pathname, search }) => (pathname === "/collaboration" ? (search.room ?? "") : null),
@@ -129,24 +193,70 @@ function useCompanyState(enabled: boolean) {
   const projects = useProjects().filter((p) => p.environmentId === environmentId && !p.isScratch);
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const messages = useMessages();
-  const { data, error, refresh, dataUpdatedAt } = useEnvironmentQuery(
+  const [history, setHistory] = useState<{
+    room: string;
+    environmentId: typeof environmentId;
+    window: CollaborationWindow;
+    previous: CollaborationState;
+  } | null>(null);
+  const page =
+    history?.room === room && history.environmentId === environmentId && allowed ? history : null;
+  const {
+    data: live,
+    error,
+    refresh,
+    dataUpdatedAt,
+  } = useEnvironmentQuery(
     allowed && environmentId
-      ? serverEnvironment.collaborationLive({ environmentId, input: { room } })
+      ? serverEnvironment.collaborationLive({
+          environmentId,
+          input: { room, window: page?.window ?? {} },
+        })
       : null,
     messages,
   );
+  const data = live ?? page?.previous ?? null;
+  const needsSetup = allowed && operate && routeRoom !== null && data?.needsSetup;
+  const loadingEarlier = !!page && !live && !error;
+  const loadEarlier = (seq?: number) => {
+    const first = data?.messages[0]?.seq;
+    if (!first || !data?.hasOlderMessages || loadingEarlier || (seq !== undefined && seq >= first))
+      return;
+    if (error) {
+      refresh();
+      return;
+    }
+    setHistory({
+      room,
+      environmentId,
+      previous: data,
+      window: seq === undefined ? { before: first } : { from: seq },
+    });
+  };
   const command = useAtomCommand(serverEnvironment.collaborationCommand);
-  const [newProject, setNewProject] = useState("");
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const draftRef = useRef<Record<string, Draft>>({});
+  const currentLink = useRef<{
+    room: string;
+    seq: number | undefined;
+    reveal: (seq: number) => void;
+  } | null>(null);
+  const creating = useRef(new Set<string>());
+  const [collapsed, setCollapsed] = useLocalStorage(
+    `chorus:collapsed:${environmentId}`,
+    [],
+    CollapsedSections,
+  );
   const [search, setSearch] = useState("");
   const [failure, setPanelFailure] = useState("");
   const setFailure = (message: string) => {
-    if (!message || panel) setPanelFailure(message);
+    if (!message || panel || needsSetup) setPanelFailure(message);
     else toastManager.add({ type: "error", title: message });
   };
   const current = data?.rooms.find((r) => r.id === room);
-  const project = projects.find((p) => p.id === current?.projectId) ?? projects[0];
+  const project =
+    current && !current.global ? projects.find((p) => p.id === current.projectId) : undefined;
+  const openScratch = useAtomCommand(projectEnvironment.openScratch, { reportFailure: false });
   const send = async (action: CollaborationCommand) => {
     if (!environmentId || !connected) {
       setFailure(gt`正在重新连接，尚未提交。`);
@@ -166,22 +276,94 @@ function useCompanyState(enabled: boolean) {
     setSearch("");
     if (isMobile) setOpenMobile(false);
   };
-  const selectRoom = (id: string) => {
+  const selectRoom = (id: string, messageSeq?: number) => {
     open(null);
-    void navigate({ to: "/collaboration", search: { room: id } });
+    // 重选同一链接时路由不会变化，直接让当前时间线再次定位。
+    if (messageSeq && currentLink.current?.room === id && currentLink.current.seq === messageSeq)
+      return currentLink.current.reveal(messageSeq);
+    void navigate({
+      to: "/collaboration",
+      search: { room: id, ...(messageSeq && { messageSeq }) },
+    });
   };
-  const create = async (projectId: string, manager?: string) => {
-    if (!manager && data && data.permissions.length > 1) {
-      setNewProject(projectId);
-      open("chooseManager");
+  const createGlobal = async () => {
+    if (!connected || !environmentId) {
+      setFailure(gt`正在重新连接，尚未提交。`);
+      return;
+    }
+    const result = await openScratch({ environmentId, input: {} });
+    if (result._tag === "Failure") {
+      setFailure(atomCommandFailureMessage(result, await getMessages()));
       return;
     }
     const id = randomUUID();
-    if (await send({ kind: "create", room: id, projectId, manager: manager ?? supervisorId })) {
-      setCollapsed((old) => old.filter((p) => p !== projectId));
-      selectRoom(id);
+    if (
+      await send({
+        kind: "create",
+        room: id,
+        projectId: result.value.id,
+        global: true,
+      })
+    )
+      return id;
+  };
+  const create = async (projectId: string) => {
+    const existing = data?.rooms.find(
+      (r) =>
+        !r.global &&
+        r.projectId === projectId &&
+        r.manager === supervisorId &&
+        unusedRoom(r, data.active, draftRef.current[r.id]),
+    );
+    if (creating.current.has(projectId)) return;
+    creating.current.add(projectId);
+    try {
+      const id = existing?.id ?? randomUUID();
+      if (existing || (await send({ kind: "create", room: id, projectId }))) {
+        setCollapsed((old) => old.filter((p) => p !== projectId));
+        selectRoom(id);
+      }
+    } finally {
+      creating.current.delete(projectId);
     }
   };
+
+  const lastSeen = useRef<string | null>(null);
+  const markRead = useStableCallback(send);
+  const through =
+    current &&
+    !current.deleted &&
+    !current.archived &&
+    data?.room === room &&
+    data.messages.at(-1)?.seq === current.lastSeq
+      ? current.lastSeq
+      : undefined;
+  const unread = current?.unread;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Acknowledge the displayed page to the server only while its window is visible and focused.
+  useEffect(() => {
+    const key = JSON.stringify([environmentId, room, through]);
+    if (lastSeen.current === key) return;
+    lastSeen.current = null;
+    if (!through || !connected || !operate) return;
+    const readVisible = () => {
+      if (document.hidden || !document.hasFocus() || lastSeen.current === key) return;
+      // 标为未读后，重新进入会话或出现新消息时才清除标记。
+      lastSeen.current = key;
+      if (unread) {
+        void markRead({ kind: "organize", action: "read", rooms: [room], through }).then((ok) => {
+          if (!ok && lastSeen.current === key) lastSeen.current = null;
+        });
+      }
+    };
+    const frame = requestAnimationFrame(readVisible);
+    window.addEventListener("focus", readVisible);
+    document.addEventListener("visibilitychange", readVisible);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("focus", readVisible);
+      document.removeEventListener("visibilitychange", readVisible);
+    };
+  }, [environmentId, room, connected, operate, unread, through, markRead]);
 
   const addProject = () => {
     if (isMobile) setOpenMobile(false);
@@ -189,7 +371,9 @@ function useCompanyState(enabled: boolean) {
       open: "add-project",
       onAddedProject: async (ref) => {
         if (ref.environmentId !== environmentId) return false;
-        const existing = data?.rooms.find((r) => r.projectId === ref.projectId);
+        const existing = data?.rooms.find(
+          (r) => r.projectId === ref.projectId && roomView(r) === "live",
+        );
         if (existing) selectRoom(existing.id);
         else await create(ref.projectId);
         return true;
@@ -199,10 +383,16 @@ function useCompanyState(enabled: boolean) {
 
   return {
     addProject,
+    draftRef,
+    currentLink,
+    operate,
     environmentId,
     connected,
     dataUpdatedAt,
+    loadingEarlier,
+    loadEarlier,
     allowed,
+    needsSetup,
     room,
     inGroup: routeRoom !== null,
     projects,
@@ -214,8 +404,8 @@ function useCompanyState(enabled: boolean) {
     open,
     panel,
     selectRoom,
-    newProject,
     send,
+    createGlobal,
     create,
     search,
     setSearch,
@@ -234,55 +424,113 @@ export function CompanyWorkspace({ children, enabled }: { children: ReactNode; e
   const state = useCompanyState(enabled);
   return (
     <Company value={state}>
-      {children}
-      {state.panel && state.panel !== "project" && state.data && <CompanyDialog />}
+      {state.needsSetup ? (
+        <CompanySetup key={state.environmentId} />
+      ) : (
+        <>
+          {children}
+          {state.panel && state.panel !== "project" && state.data && <CompanyDialog />}
+        </>
+      )}
     </Company>
+  );
+}
+
+function CompanySetup() {
+  const gt = useGT();
+  const { send, failure, setFailure, connected, data } = useCompany();
+  const assistant = data?.profiles.find((p) => p.id === supervisorId);
+  const { providers } = useCompanyProviders();
+  const [chosen, setModel] = useState<ModelSelection | null>(null);
+  // 首次设置优先沿用原生默认值，实例不可用时才预选本机已就绪的提供方。
+  const suggested = resolveDefaultProviderModelSelection(
+    providers.filter((item) => collaborationAccess(item) && item.models.length),
+    assistant?.model,
+  );
+  const model = chosen ?? (suggested === assistant?.model ? null : suggested);
+  const [supervisor, setSupervisor] = useState(gt`小七`);
+  const [saving, setSaving] = useState(false);
+  const name = supervisor.trim();
+  const invalid = name === "我" || name.includes("@");
+  const disabled = !connected || saving || !name || invalid;
+  const title = gt`欢迎使用 Chorus`;
+
+  return (
+    <SidebarInset
+      {...workspaceAreaProps("home", 1, title)}
+      role="main"
+      className="h-dvh min-h-0 overflow-hidden"
+    >
+      {isElectron && <WorkspacePageHeader electron />}
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
+        <div className="mx-auto flex min-h-full max-w-md flex-col justify-center px-7 pt-6 pb-16">
+          <div className="mb-8 text-center">
+            <img alt="" src={chorusIcon} className="mx-auto mb-4 size-24" />
+            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{gt`给助理起个名字，之后可以随时修改。`}</p>
+          </div>
+          <form
+            className="flex flex-col gap-5"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (disabled) return;
+              setSaving(true);
+              if (!(await send({ kind: "setup", supervisor: name, ...(model ? { model } : {}) }))) {
+                setSaving(false);
+              }
+            }}
+            onChange={() => setFailure("")}
+          >
+            <div className="grid gap-2.5">
+              <Label htmlFor="setup-supervisor">{gt`助理名称`}</Label>
+              <Input
+                id="setup-supervisor"
+                autoFocus
+                size="lg"
+                autoComplete="off"
+                required
+                value={supervisor}
+                disabled={saving}
+                maxLength={48}
+                placeholder={gt`例如，林舟`}
+                aria-invalid={invalid}
+                aria-describedby={invalid ? "setup-error" : undefined}
+                onChange={(event) => setSupervisor(event.target.value)}
+              />
+            </div>
+            {assistant?.model && (
+              <div className="grid gap-1.5">
+                <span className="text-sm font-medium">{gt`默认 Agent 和模型`}</span>
+                <AgentModel
+                  value={model}
+                  inherit={assistant.model}
+                  onChange={setModel}
+                  disabled={saving}
+                />
+              </div>
+            )}
+            {(invalid || failure || !connected) && (
+              <p role="alert" id="setup-error" className="text-sm text-destructive-foreground">
+                {invalid
+                  ? gt`助理名称不能是「我」，也不能包含 @。`
+                  : failure || gt`正在重新连接，请稍候。`}
+              </p>
+            )}
+            <Button type="submit" size="lg" className="mt-2 w-full" disabled={disabled}>
+              {saving ? gt`正在保存…` : gt`进入 Chorus`}
+              {!saving && <ArrowRight aria-hidden />}
+            </Button>
+          </form>
+        </div>
+      </div>
+    </SidebarInset>
   );
 }
 
 function CompanyDialog() {
   const gt = useGT();
-  const {
-    data,
-    panel,
-    newProject,
-    create,
-    projects,
-    search,
-    setSearch,
-    selectRoom,
-    send,
-    failure,
-    setFailure,
-    open,
-  } = useCompany();
+  const { data, panel, send, failure, setFailure, open } = useCompany();
   if (!data || !panel || panel === "project") return null;
-  if (panel === "chooseManager")
-    return (
-      <Modal title={gt`选择本群主管`} close={() => open(null)} error={failure}>
-        <div className={s.sm}>
-          {projects.find((p) => p.id === newProject)?.title} · {gt`新会话只有你和选中的主管`}
-        </div>
-        {data.profiles
-          .filter((p) => p.lead)
-          .map((p) => (
-            <Button
-              variant="ghost"
-              key={p.id}
-              className="w-full justify-start"
-              onClick={() => void create(newProject, p.id)}
-            >
-              <Avatar person={p} />
-              <span className="truncate">{p.name}</span>
-              <small className="ml-auto text-muted-foreground">
-                {data.permissions.find((x) => x.manager === p.id)?.enabled
-                  ? gt`已授权`
-                  : gt`未授权`}
-              </small>
-            </Button>
-          ))}
-      </Modal>
-    );
   if (panel !== "search")
     return (
       <Directory
@@ -294,31 +542,9 @@ function CompanyDialog() {
         error={failure}
       />
     );
-  const results = data.rooms.filter(
-    (r) =>
-      r.title.toLowerCase().includes(search.toLowerCase()) ||
-      projects.some(
-        (p) => p.id === r.projectId && p.title.toLowerCase().includes(search.toLowerCase()),
-      ),
-  );
-
   return (
     <Modal title={gt`搜索会话`} close={() => open(null)}>
-      <Command mode="none" value={search} onValueChange={setSearch} aria-label={gt`搜索会话`}>
-        <CommandInput autoFocus placeholder={gt`搜索会话或项目`} />
-        <CommandList className="max-h-80 overflow-y-auto">
-          {results.map((r) => (
-            <CommandItem key={r.id} value={r.id} onClick={() => selectRoom(r.id)}>
-              <MessageSquare size={16} />
-              <span className="min-w-0 truncate">{r.title}</span>
-              <small className="ml-auto text-muted-foreground">
-                {projects.find((p) => p.id === r.projectId)?.title}
-              </small>
-            </CommandItem>
-          ))}
-          {!results.length && <div className={s.empty}>{gt`没有匹配的会话`}</div>}
-        </CommandList>
-      </Command>
+      <RoomSearch />
     </Modal>
   );
 }
@@ -332,7 +558,8 @@ export function WorkspaceSidebar({ routeReveal }: { routeReveal: SidebarRouteRev
 function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
   const { resolvedTheme, setAppearanceMode } = useTheme();
-  const { data, open, inGroup } = useCompany();
+  const state = useCompany();
+  const { data, open, inGroup } = state;
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const [groups, setGroups] = useState(inGroup);
   const [previous, setPrevious] = useState(inGroup);
@@ -341,14 +568,13 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
     setGroups(inGroup);
   }
   if (!data) return null;
-  const manager = data.profiles.find(
-    (p) => p.id === (data.rooms.find((r) => r.id === data.room)?.manager ?? supervisorId),
-  )!;
-  const companyButton = (
+  const manager = data.profiles.find((p) => p.id === supervisorId)!;
+  const brandButton = (
     <Button
       size="sm"
       variant="ghost"
-      aria-label={gt`偏好与授权`}
+      aria-label={gt`调度授权`}
+      title={gt`调度授权`}
       className={
         isElectron && !isMobile
           ? "mx-2 mb-1 min-w-0 w-auto justify-between self-stretch"
@@ -356,8 +582,11 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
       }
       onClick={() => open("company")}
     >
-      <span className="truncate">{data.company}</span>
-      <ChevronsUpDown className="size-3.5 text-muted-foreground" />
+      <span className="flex min-w-0 items-center gap-1.5">
+        <img alt="" src={chorusIcon} className="size-5 shrink-0" />
+        <span className="shrink-0 font-semibold tracking-tight">{COLLABORATION_APP_NAME}</span>
+      </span>
+      <ShieldCheck className="size-3.5 text-muted-foreground" />
     </Button>
   );
   return (
@@ -368,7 +597,7 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
           isElectron && !isMobile ? (
             <span className="ml-[calc(var(--workspace-titlebar-content-left)-0.875rem)]" />
           ) : (
-            companyButton
+            brandButton
           )
         }
         actions={
@@ -396,7 +625,7 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
           </div>
         }
       />
-      {isElectron && !isMobile && companyButton}
+      {isElectron && !isMobile && brandButton}
       <ToggleGroup
         aria-label={gt`会话列表`}
         className="mx-2 mb-1 w-auto shrink-0 self-stretch"
@@ -408,14 +637,18 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
       >
         <Toggle className="h-7 flex-1" value="groups">
           <MessagesSquare />
-          {gt`项目群聊`}
+          {gt`对话`}
         </Toggle>
         <Toggle className="h-7 flex-1" value="threads">
           <TerminalSquare />
           {gt`Agent 会话`}
         </Toggle>
       </ToggleGroup>
-      {groups ? <GroupList /> : <ThreadSidebar contentOnly routeReveal={routeReveal} />}
+      {groups ? (
+        <RoomList state={{ ...state, data }} />
+      ) : (
+        <ThreadSidebar contentOnly routeReveal={routeReveal} />
+      )}
       <div className="mx-2 flex shrink-0 items-center gap-1 border-t border-sidebar-border pt-2">
         <Button
           className="min-w-0 flex-1"
@@ -424,7 +657,7 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
           onClick={() => open("directory")}
         >
           <Users />
-          {gt`员工管理`}
+          {gt`Agent 管理`}
         </Button>
         <Button
           className="min-w-0 flex-1"
@@ -433,7 +666,7 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
           onClick={() => open(manager)}
         >
           <Bot />
-          {gt`主管设置`}
+          {gt`助理设置`}
         </Button>
         <Button
           variant="ghost-muted"
@@ -449,114 +682,11 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   );
 }
 
-function GroupList() {
-  const gt = useGT();
-  const messages = useMessages();
-  const settings = usePrimarySettings();
-  const {
-    addProject,
-    projects,
-    project,
-    room,
-    selectRoom,
-    open,
-    create,
-    data,
-    connected,
-    collapsed,
-    setCollapsed,
-  } = useCompany();
-  const time = (at: string) =>
-    formatDayAwareTimestamp(at, settings.timestampFormat, undefined, undefined, messages);
-  if (!data) return null;
-  return (
-    <div className={s.collaborationWorkspace + " " + s.sidebarRoot}>
-      <div className={s.rail}>
-        <div className={s.row + " " + s.railTools}>
-          <button className={s.plain + " " + s.nav + " " + s.fill} onClick={() => open("search")}>
-            <Search size={16} />
-            {gt`搜索群聊`}
-          </button>
-          <Button
-            size="icon-sm"
-            variant="ghost-muted"
-            aria-label={gt`添加项目`}
-            onClick={addProject}
-          >
-            <FolderPlus />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost-muted"
-            aria-label={gt`新建会话`}
-            title={gt`新建会话 ⌥ N`}
-            disabled={!project}
-            onClick={() => project && void create(project.id)}
-          >
-            <SquarePen />
-          </Button>
-        </div>
-        <div className={s.fill + " " + s.y}>
-          {projects.map((p) => {
-            const folded = collapsed.includes(p.id);
-            return (
-              <div className={s.pgroup} key={p.id}>
-                <div className={s.row + " " + s.projectTitle}>
-                  <button
-                    aria-expanded={!folded}
-                    className={s.plain + " " + s.project + " " + s.fill}
-                    onClick={() =>
-                      setCollapsed(
-                        folded ? collapsed.filter((id) => id !== p.id) : [...collapsed, p.id],
-                      )
-                    }
-                  >
-                    <ProjectLabel project={p} />
-                    {folded ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                  </button>
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-sm"
-                    aria-label={gt`${{ project: p.title }} 新建会话`}
-                    onClick={() => void create(p.id)}
-                  >
-                    <Plus />
-                  </Button>
-                </div>
-                {!folded &&
-                  data.rooms
-                    .filter((r) => r.projectId === p.id)
-                    .map((r) => (
-                      <button
-                        key={r.id}
-                        aria-current={room === r.id ? "page" : undefined}
-                        className={s.plain + " " + s.child + (room === r.id ? " " + s.active : "")}
-                        onClick={() => selectRoom(r.id)}
-                      >
-                        <span className={s.row}>
-                          <span className={s.fill + " " + s.cut}>{r.title}</span>
-                          {!connected ? (
-                            <span className="text-muted-foreground">{gt`离线`}</span>
-                          ) : data.active.includes(r.id) ? (
-                            <small className={s.running}>
-                              <CircleDot size={13} />
-                              {gt`工作中`}
-                            </small>
-                          ) : (
-                            <small>{r.lastAt ? time(r.lastAt) : ""}</small>
-                          )}
-                        </span>
-                        <span className={s.row + " " + s.subline}>
-                          <Branch project={p} />
-                          <Bot size={14} />
-                        </span>
-                      </button>
-                    ))}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
+// 群聊保留旧的 ⌥N，T3 的原生和用户绑定优先。
+const groupFallback = compileResolvedKeybindingsConfig([
+  { key: "alt+n", command: "chat.new", when: "!terminalFocus" },
+]);
+export function useGroupKeybindings() {
+  const bindings = useAtomValue(primaryServerKeybindingsAtom);
+  return [...groupFallback, ...bindings];
 }

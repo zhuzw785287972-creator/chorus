@@ -1,3 +1,4 @@
+import { CODEX_NO_NATIVE_SUBAGENTS } from "./codexLaunchArgs.ts";
 import { resolveManagedCodexHomeLayout } from "./CodexManagedHome.ts";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
@@ -28,10 +29,7 @@ const managedCodexLaunchArgs = (command: string, args: ReadonlyArray<string>) =>
     // Codex persists this provider ID in rollouts and needs it unchanged to resume.
     `model_providers.openai_token_sharing={name="OpenAI Token Sharing",base_url="https://api.openai.com/v1",model_catalog_url="https://api.openai.com/v1/models",wire_api="responses",requires_openai_auth=false,supports_websockets=false,auth={command=${JSON.stringify(command)},args=${JSON.stringify(args)},timeout_ms=${COMMAND_TIMEOUT_MS},refresh_interval_ms=${TOKEN_REFRESH_INTERVAL_MS}}}`,
     "features.api_key_model_discovery=true",
-    "features.multi_agent=false",
-    "features.multi_agent_v2=false",
-    // Catalog models declaring multi_agent_version still get agent tools without this.
-    "agents.enabled=false",
+    ...Object.entries(CODEX_NO_NATIVE_SUBAGENTS).map(([name, value]) => `${name}=${String(value)}`),
   ]
     .map((value) => `-c ${JSON.stringify(value)}`)
     .join(" ");

@@ -1,4 +1,4 @@
-import { supportsCollaboration } from "@t3tools/contracts/collaboration";
+import { collaborationAccess } from "@t3tools/contracts/collaboration";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
@@ -7,7 +7,7 @@ import { useGT } from "gt-react";
 import { RotateCcw } from "lucide-react";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
-import { providerInstanceEntriesFor } from "../../providerInstances";
+import { providerInstanceEntriesFor, type ProviderInstanceEntry } from "../../providerInstances";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
   usePrimaryEnvironmentId,
@@ -37,13 +37,17 @@ export function AgentModel({
   inherit,
   onChange,
   projectId = null,
+  global = false,
   disabled = false,
+  picker,
 }: {
   value: ModelSelection | null;
   inherit: ModelSelection;
   onChange: (model: ModelSelection | null) => void;
   projectId?: ProjectId | null;
+  global?: boolean;
   disabled?: boolean;
+  picker?: { open: boolean; onOpenChange: (open: boolean) => void };
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -56,17 +60,32 @@ export function AgentModel({
     selection.instanceId,
     selection.model,
   );
-  const label = projectId ? gt`切换会话模型` : gt`选择 Agent 和模型`;
+  const unavailable = (entry?: ProviderInstanceEntry) => {
+    if (!entry?.enabled || !entry.isAvailable) return gt`未启用`;
+    if (!entry.installed) return entry.status === "warning" ? gt`等待检测` : gt`未检测到`;
+    if (entry.snapshot.auth.status === "unauthenticated") return gt`需要登录`;
+    if (entry.status === "error") return gt`连接失败`;
+    if (!entry.models.length) return gt`暂无模型`;
+    if (!collaborationAccess(entry.snapshot)) return gt`暂不支持群聊`;
+    return null;
+  };
+  const label = projectId || global ? gt`切换会话模型` : gt`选择 Agent 和模型`;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1">
       <ProviderModelPicker
+        {...picker}
         environmentId={environmentId}
         activeInstanceId={selection.instanceId}
         model={selection.model}
         triggerAriaLabel={label}
         lockedProvider={null}
         disabled={disabled}
-        instanceEntries={entries}
+        instanceEntries={entries.filter(
+          (entry) =>
+            entry.installed ||
+            entry.instanceId === selection.instanceId ||
+            Object.hasOwn(settings.providerInstances, entry.instanceId),
+        )}
         modelOptionsByInstance={options}
         onAddProvider={() => {
           if (environmentId)
@@ -77,12 +96,19 @@ export function AgentModel({
             void navigate({ to: "/settings/providers", search: { environmentId, instanceId } });
         }}
         onInstanceModelChange={(id, model) => onChange(pickModelSelection(selection, id, model))}
-        getModelDisabledReason={(id) => {
+        getProviderSubtitle={(entry) =>
+          unavailable(entry) ??
+          (global
+            ? gt`全局对话`
+            : entry.snapshot.collaborationAccess === "brief"
+              ? gt`文字与指定文件`
+              : gt`项目只读`)
+        }
+        getModelDisabledReason={(id, slug) => {
           const entry = entries.find((e) => e.instanceId === id);
-          if (!entry?.enabled || !entry.isAvailable) return gt`请先在服务商设置中启用该 Agent`;
-          if (!supportsCollaboration(entry.driverKind, id))
-            return gt`只读协作支持 Codex 和本机 Grok Build`;
-          return null;
+          const reason = unavailable(entry);
+          if (reason) return reason;
+          return entry?.models.some((m) => m.slug === slug) ? null : gt`本机未提供该模型`;
         }}
       />
       {active && !disabled && (
@@ -108,8 +134,8 @@ export function ResetModel({ reset, disabled = false }: { reset: () => void; dis
       size="icon-xs"
       variant="ghost-muted"
       disabled={disabled}
-      aria-label={gt`跟随主管默认设置`}
-      title={gt`跟随主管默认设置`}
+      aria-label={gt`跟随助理默认设置`}
+      title={gt`跟随助理默认设置`}
       onClick={reset}
     >
       <RotateCcw />

@@ -71,10 +71,10 @@ function newRepo() {
   NodeFS.writeFileSync(file, "x>100");
   git("add", "shipping.js");
   git("commit", "-qm", "sample");
-  return { dir, root, file };
+  return { dir, root, file, git };
 }
 const setup = Effect.fn("Plans.setup")(function* (...script: Response[]) {
-  const { dir, root, file } = yield* Effect.acquireRelease(Effect.sync(newRepo), ({ dir }) =>
+  const { dir, root, file, git } = yield* Effect.acquireRelease(Effect.sync(newRepo), ({ dir }) =>
     Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
   );
   const sql = yield* SqlClient.SqlClient;
@@ -108,7 +108,7 @@ const setup = Effect.fn("Plans.setup")(function* (...script: Response[]) {
     digest: p.digest,
     seq: p.seq,
   });
-  return { c, send, snapshot, first, p, approve, dir, root, file, prompts };
+  return { c, send, snapshot, first, p, approve, dir, root, file, prompts, git };
 });
 it.effect(
   "publishes only after explicit approval, once, without changing the supervisor list",
@@ -132,6 +132,20 @@ it.effect(
       yield* c.command(approve());
       const s = yield* snapshot();
       assert.lengthOf(prompts, 5);
+      // 口头确认仍是只读轮次，批准方案后才提供开发派工规则。
+      assert.include(prompts[0]!, "plan.checks");
+      assert.notInclude(prompts[0]!, "revises");
+      assert.include(prompts[1]!, "revises");
+      assert.notInclude(prompts[1]!, "recheck");
+      for (const prompt of prompts.slice(0, 2)) {
+        assert.include(prompt, "本轮禁止 mode:edit");
+        assert.notInclude(prompt, "planRef");
+        assert.notInclude(prompt, "同批 edit");
+      }
+      assert.include(prompts[2]!, "planRef");
+      assert.notInclude(prompts[2]!, "recheck");
+      assert.include(prompts[2]!, "同批 edit");
+      assert.include(prompts[2]!, "手动应用");
       assert.equal(s.executions.filter((x) => x.mode === "edit").length, 1);
       assert.isOk(s.executions.find((x) => x.mode === "edit")?.revision);
       assert.equal(s.checklist?.version, 1);
@@ -140,6 +154,21 @@ it.effect(
       assert.include(s.messages.at(-2)!.body, "@研发主管");
       yield* c.command({ ...approve(), kind: "revokePlan" });
       assert.isTrue(yield* Effect.isFailure(c.command(approve())));
+    }).pipe(Effect.provide(db)),
+);
+it.effect(
+  "requires the original checkout for approval but allows revocation from a different branch",
+  () =>
+    Effect.gen(function* () {
+      const { c, approve, git, p, snapshot } = yield* setup(proposal);
+      git("switch", "-q", "-c", "other");
+      assert.isTrue(yield* Effect.isFailure(c.command(approve())));
+      git("switch", "-q", p.tree!.branch);
+      yield* c.command(approve());
+      assert.isOk((yield* snapshot()).plans[0]!.approval);
+      git("switch", "-q", "other");
+      yield* c.command({ ...approve(), kind: "revokePlan" });
+      assert.isOk((yield* snapshot()).plans[0]!.revoked);
     }).pipe(Effect.provide(db)),
 );
 it.effect("rejects obsolete, forged, cross-room and stale-base approval", () =>
@@ -448,7 +477,7 @@ it.effect(
   "a review reference without repeated instructions still dispatches only to the original reviewer",
   () =>
     Effect.gen(function* () {
-      const { first, file, snapshot, send } = yield* setup(
+      const { first, file, snapshot, send, prompts } = yield* setup(
         { reply: "核对", invitations: [{ ...invite, mode: "review", subject: "第四条" }] },
         { reply: "原结论", invitations: [] },
         { reply: "收到", invitations: [] },
@@ -461,6 +490,8 @@ it.effect(
       );
       const prior = first.executions.find((x) => x.mode === "review")!;
       assert.equal(prior.result, 4);
+      assert.include(prompts.at(-1)!, "recheck");
+      assert.notInclude(prompts.at(-1)!, "planRef");
       NodeFS.writeFileSync(file, "x>=100");
       yield* send("我改好了");
       const next = (yield* snapshot()).executions.filter((x) => x.mode === "review");
@@ -536,7 +567,7 @@ it.effect(
   "reruns the exact approved test on the same published version in a fresh session without editing",
   () =>
     Effect.gen(function* () {
-      const { c, approve, snapshot, send, file } = yield* reuseCase(
+      const { c, approve, snapshot, send, file, prompts } = yield* reuseCase(
         again,
         { reply: "第二次结果", invitations: [] },
         { reply: "收到", invitations: [] },
@@ -549,6 +580,8 @@ it.effect(
       );
       yield* send("再测一次");
       const s = yield* snapshot();
+      assert.include(prompts.at(-1)!, "不填 recheck");
+      assert.include(prompts.at(-1)!, "本轮禁止 mode:edit");
       const tests = s.executions.filter((x) => x.mode === "test");
       assert.lengthOf(tests, 2);
       const [first, second] = tests;
@@ -573,7 +606,7 @@ it.effect.each([
   "plan revoked",
 ])("does not execute an old test when %s", (reason) =>
   Effect.gen(function* () {
-    const { c, p, approve, send, snapshot, file } = yield* reuseCase(again);
+    const { c, p, approve, send, snapshot, file, prompts } = yield* reuseCase(again);
     yield* c.command(approve());
     const initial = yield* snapshot();
     assert.lengthOf(
@@ -590,6 +623,7 @@ it.effect.each([
     if (reason === "plan revoked") yield* c.command({ ...approve(), kind: "revokePlan" });
     yield* send("再测一次");
     const s = yield* snapshot();
+    if (reason === "plan revoked") assert.notInclude(prompts.at(-1)!, "不填 recheck");
     assert.lengthOf(
       s.executions.filter((x) => x.capture?.checks.length),
       1,

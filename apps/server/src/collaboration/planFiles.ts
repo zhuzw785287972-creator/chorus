@@ -14,7 +14,7 @@ const ensureCurrent = async (plan: Plan) => {
   const current = await baseline(plan.root, planPaths(plan));
   verify(
     current.baseline === plan.baseline,
-    "项目代码基线已变化，本版无法继续写入。请主管重新核对并提交新版。",
+    "项目代码基线已变化，本版无法继续写入。请助理重新核对并提交新版。",
   );
   return current.contents;
 };

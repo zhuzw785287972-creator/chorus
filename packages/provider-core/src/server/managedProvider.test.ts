@@ -186,7 +186,6 @@ describe("makeManagedServerProvider", () => {
   it.effect("holds the first provider check until server startup finishes", () =>
     Effect.gen(function* () {
       const serverReady = yield* Deferred.make<void>();
-      const checkStarted = yield* Deferred.make<void>();
       const checkCalls = yield* Ref.make(0);
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -197,7 +196,6 @@ describe("makeManagedServerProvider", () => {
             haveSettingsChanged: (previous, next) => previous.enabled !== next.enabled,
             initialSnapshot: () => Effect.succeed(initialSnapshot),
             checkProvider: Ref.update(checkCalls, (count) => count + 1).pipe(
-              Effect.andThen(Deferred.succeed(checkStarted, undefined)),
               Effect.as(refreshedSnapshot),
             ),
             refreshInterval: "1 hour",
@@ -208,8 +206,10 @@ describe("makeManagedServerProvider", () => {
           assert.deepStrictEqual(yield* provider.getSnapshot, initialSnapshot);
           assert.isTrue(yield* provider.isAwaitingFirstCheck!);
 
+          const firstCheck = yield* provider.awaitFirstCheck!.pipe(Effect.forkChild);
           yield* Deferred.succeed(serverReady, undefined);
-          yield* Deferred.await(checkStarted);
+          yield* Fiber.join(firstCheck);
+          assert.deepStrictEqual(yield* provider.getSnapshot, refreshedSnapshot);
           assert.strictEqual(yield* Ref.get(checkCalls), 1);
         }),
       ).pipe(

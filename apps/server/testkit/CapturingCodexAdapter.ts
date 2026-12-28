@@ -9,6 +9,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurnTokenUsage,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
@@ -42,6 +43,9 @@ export const makeCapturingCodexAdapter = (
   capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>,
   options: {
     readonly response: string;
+    readonly contextUsage?: (
+      ordinal: number,
+    ) => Pick<OrchestrationV2ProviderTurnTokenUsage, "usedTokens" | "maxTokens"> | undefined;
     readonly modelSelection: ModelSelection;
     /** Holds each turn open until this completes, so a test can act mid-turn. */
     readonly holdTurn?: Effect.Effect<void>;
@@ -80,6 +84,7 @@ export const makeCapturingCodexAdapter = (
           status: "running" | "completed",
           startedAt: DateTime.Utc,
           completedAt: DateTime.Utc | null,
+          usage?: Pick<OrchestrationV2ProviderTurnTokenUsage, "usedTokens" | "maxTokens">,
         ): ProviderAdapter.ProviderAdapterEvent => ({
           type: "provider_turn.updated",
           driver,
@@ -97,6 +102,9 @@ export const makeCapturingCodexAdapter = (
             status,
             startedAt,
             completedAt,
+            ...(usage
+              ? { tokenUsage: { ...usage, updatedAt: DateTime.formatIso(startedAt) } }
+              : {}),
           },
         });
         const finishTurn = (turnInput: ProviderAdapter.ProviderAdapterTurnInput) =>
@@ -106,7 +114,13 @@ export const makeCapturingCodexAdapter = (
               `provider-turn:${turnInput.threadId}:${turnInput.runOrdinal}`,
             );
             yield* PubSub.publishAll(events, [
-              providerTurnUpdate(turnInput, "completed", eventTime, eventTime),
+              providerTurnUpdate(
+                turnInput,
+                "completed",
+                eventTime,
+                eventTime,
+                options.contextUsage?.(turnInput.runOrdinal),
+              ),
               {
                 type: "turn_item.updated",
                 driver,

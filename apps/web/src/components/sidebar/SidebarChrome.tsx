@@ -1,3 +1,5 @@
+import { APP_BASE_NAME } from "../../branding";
+import { COLLABORATION_APP_NAME } from "../../branding.logic";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -208,6 +210,9 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+  if (APP_BASE_NAME === COLLABORATION_APP_NAME) {
+    return <span className="text-sm font-semibold tracking-tight">{APP_BASE_NAME}</span>;
+  }
   return (
     <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
       <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />

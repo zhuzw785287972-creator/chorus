@@ -14,7 +14,9 @@ node_sha=61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515
 mkdir -p "$out"
 tag=${RD_BUILD_TAG:-}
 [[ -z "$tag" || "$tag" =~ ^check[0-9]+$ ]] || exit 3
-export RD_NAME="研发协作台${tag:+验收$tag}"
+export RD_NAME="Chorus"
+# 显示名可变，既有版本的数据目录和应用标识保持不变。
+export RD_DATA_NAME="研发协作台${tag:+验收$tag}"
 export RD_ID="local.yanfa.workspace${tag:+.$tag}"
 app="$out/$RD_NAME.app"
 res="$app/Contents/Resources"
@@ -28,30 +30,31 @@ chmod 755 "$app/Contents/Helpers/node"
 [[ "$("$app/Contents/Helpers/node" --version)" = v26.15.1 ]]
 cp "$runtime/LICENSE" "$res/LICENSE-Electron"
 cp "$runtime/LICENSES.chromium.html" "$res/LICENSES.chromium.html"
-mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/YanfaChat"
+mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/$RD_NAME"
 plist="$app/Contents/Info.plist"
 plutil -replace CFBundleName -string "$RD_NAME" "$plist"
 plutil -replace CFBundleDisplayName -string "$RD_NAME" "$plist"
 plutil -replace CFBundleIdentifier -string "$RD_ID" "$plist"
-plutil -replace CFBundleExecutable -string 'YanfaChat' "$plist"
+plutil -replace CFBundleExecutable -string "$RD_NAME" "$plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$plist"
 plutil -replace CFBundleVersion -string "$version" "$plist"
 plutil -replace CFBundleIconFile -string icon.icns "$plist"
-node --input-type=module - "$src/icon.svg" "$res/icon.png" <<'JS'
-import {chromium} from './apps/desktop/node_modules/playwright-core/index.mjs';
-import {pathToFileURL} from 'node:url';
-const chrome=await chromium.launch({channel:"chrome",headless:true});
-try {
- const page=await chrome.newPage({viewport:{width:1024,height:1024}});
- await page.goto(pathToFileURL(process.argv[2]).href);
- await page.screenshot({path:process.argv[3],omitBackground:true});
-} finally {await chrome.close()}
-JS
+# 桌面和内置网页使用同一份 Chorus 图标，不改上游的资源。
+sips -z 1024 1024 assets/chorus/icon.png --out "$res/icon.png" >/dev/null
 mkdir "$out/icon.iconset"
 for n in 16 32 128 256 512;do
   sips -z "$n" "$n" "$res/icon.png" --out "$out/icon.iconset/icon_${n}x${n}.png" >/dev/null
   sips -z "$((2*n))" "$((2*n))" "$res/icon.png" --out "$out/icon.iconset/icon_${n}x${n}@2x.png" >/dev/null
 done
+client="$res/app/apps/server/dist/client"
+for n in 16 32; do
+  cp "$out/icon.iconset/icon_${n}x${n}.png" "$client/favicon-${n}x${n}.png"
+done
+sips -z 48 48 -s format ico "$res/icon.png" --out "$client/favicon.ico" >/dev/null
+sips -z 180 180 "$res/icon.png" --out "$client/apple-touch-icon.png" >/dev/null
+sips -z 192 192 "$res/icon.png" --out "$client/icon-192x192.png" >/dev/null
+cp "$out/icon.iconset/icon_512x512.png" "$client/icon-512x512.png"
+sed -i '' "s/T3 Code/$RD_NAME/g" "$client/manifest.webmanifest"
 iconutil -c icns "$out/icon.iconset" -o "$res/icon.icns"
 codesign --force --deep --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"

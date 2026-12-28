@@ -1,3 +1,5 @@
+import { ProjectId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { Controls } from "./controls.ts";
 import {
   CollaborationError,
   CollaborationReply,
@@ -48,7 +50,9 @@ export function assignment(
 const decode = Schema.decodeEffect(Schema.fromJsonString(CollaborationReply));
 export const uncertain = (message: string) => new CollaborationError({ message, uncertain: true });
 const fail = (message: string) => new CollaborationError({ message });
-export const makeRecovery = Effect.gen(function* () {
+export const makeRecovery = Effect.fn("Recovery.make")(function* (
+  finalReply: Controls["finalReply"],
+) {
   const sql = yield* SqlClient.SqlClient;
   const save = Effect.fn("Recovery.save")(function* (d: Dispatch) {
     const request = yield* json({ reply: "", invitations: [d.request] });
@@ -91,7 +95,7 @@ export const makeRecovery = Effect.gen(function* () {
     WHERE (${room} IS NULL OR w.room=${room}) AND w.failure IS NULL AND
       (w.consumed IS NULL OR x.state IN ('queued','running') OR
        (x.state='ended' AND EXISTS(SELECT 1 FROM collaboration_dispatches d WHERE d.parent=x.id)))
-    ORDER BY w.source`;
+    ORDER BY (w.consumed IS NULL),w.priority DESC,w.source`;
 
   // 原生命令编号、来源消息和工作会话必须同时吻合。绝不根据标题、员工名称或时间猜测。
   const reconcile = Effect.fn("Recovery.reconcile")(function* () {
@@ -104,11 +108,13 @@ export const makeRecovery = Effect.gen(function* () {
       key: string;
       model: string;
       title: string;
+      version: number;
     }>`
-      SELECT x.id,x.room,x.person,m.thread_id AS thread,m.run_id AS run,x.context_key AS key,x.requested AS model,c.title
-      FROM collaboration_executions x JOIN collaboration_rooms c ON c.id=x.room
+      SELECT x.id,x.room,x.person,m.thread_id AS thread,m.run_id AS run,x.context_key AS key,x.requested AS model,c.title,x.workspace_version AS version
+      FROM collaboration_executions x JOIN collaboration_rooms c ON c.id=x.room AND c.workspace_version=x.workspace_version
       JOIN orchestration_v2_projection_messages m ON m.message_id=x.id AND m.thread_id=x.intended_thread AND m.role='user'
       JOIN orchestration_v2_projection_threads t ON t.thread_id=m.thread_id AND t.project_id=c.project_id
+        AND json_extract(t.payload_json,'$.worktreePath') IS c.worktree_path
       JOIN orchestration_v2_projection_runs r ON r.thread_id=m.thread_id AND r.run_id=m.run_id
         AND json_extract(r.payload_json,'$.userMessageId')=x.id
         AND r.provider_instance_id=json_extract(x.requested,'$.instanceId')
@@ -116,11 +122,11 @@ export const makeRecovery = Effect.gen(function* () {
       WHERE x.state='queued' AND x.run_id IS NULL AND x.context_key IS NOT NULL`;
     for (const row of missing) {
       if (!row.thread.startsWith(workThreadPrefix + row.room + "-")) continue;
-      yield* sql`INSERT OR IGNORE INTO collaboration_threads(room,person,thread_id,context,model,title)
-        VALUES(${row.room},${row.person},${row.thread},${row.key},${row.model},${row.title})`;
+      yield* sql`INSERT OR IGNORE INTO collaboration_threads(room,person,thread_id,context,model,title,workspace_version)
+        VALUES(${row.room},${row.person},${row.thread},${row.key},${row.model},${row.title},${row.version})`;
       yield* sql`UPDATE collaboration_executions SET state='running',thread_id=${row.thread},run_id=${row.run},sent=requested
         WHERE id=${row.id} AND state='queued' AND EXISTS (SELECT 1 FROM collaboration_threads b
-        WHERE b.thread_id=${row.thread} AND b.room=${row.room} AND b.person=${row.person})`;
+        WHERE b.thread_id=${row.thread} AND b.room=${row.room} AND b.person=${row.person} AND b.workspace_version=${row.version})`;
     }
     yield* sql`UPDATE collaboration_updates AS u SET state=CASE
       WHEN kind='queue' THEN 'queued'
@@ -140,6 +146,7 @@ export const makeRecovery = Effect.gen(function* () {
     x: Execution,
     room: string,
     person: Profile,
+    branch: string | null,
     scopeVersion?: number,
   ) {
     if (!x.runId || !x.threadId || !x.threadId.startsWith(workThreadPrefix + room + "-"))
@@ -147,27 +154,28 @@ export const makeRecovery = Effect.gen(function* () {
     const [r] = yield* sql<{
       status: string;
       scope: number | null;
-      text: string | null;
-    }>`SELECT r.status,b.scope_version AS scope,
-        (SELECT json_extract(a.payload_json,'$.text') FROM orchestration_v2_projection_messages a
-         WHERE a.thread_id=r.thread_id AND a.run_id=r.run_id AND a.role='assistant' AND a.streaming=0
-         ORDER BY a.created_at DESC,a.rowid DESC LIMIT 1) AS text
-      FROM collaboration_executions b JOIN collaboration_rooms c ON c.id=b.room
+      project: string;
+    }>`SELECT r.status,b.scope_version AS scope,c.project_id AS project
+      FROM collaboration_executions b JOIN collaboration_rooms c ON c.id=b.room AND c.workspace_version=b.workspace_version
       JOIN orchestration_v2_projection_threads t ON t.thread_id=b.thread_id AND t.project_id=c.project_id
+        AND json_extract(t.payload_json,'$.worktreePath') IS c.worktree_path
+        AND json_extract(t.payload_json,'$.branch') IS ${branch}
       JOIN orchestration_v2_projection_runs r ON r.thread_id=b.thread_id AND r.run_id=b.run_id
       JOIN orchestration_v2_projection_messages m ON m.message_id=b.id AND m.thread_id=r.thread_id AND m.run_id=r.run_id AND m.role='user'
       WHERE b.id=${x.id} AND b.room=${room} AND b.person=${person.id} AND t.deleted_at IS NULL
+        AND b.thread_id=${x.threadId} AND b.run_id=${x.runId}
         AND r.provider_instance_id=json_extract(b.requested,'$.instanceId')
         AND json_extract(r.payload_json,'$.modelSelection.model')=json_extract(b.requested,'$.model')
         AND json_extract(r.payload_json,'$.userMessageId')=b.id`;
-    if (!r) return yield* uncertain("未找到与本人、项目、模型和派工编号一致的回执，未重新发送。");
+    if (!r)
+      return yield* uncertain("未找到与本人、项目、工作树、模型和派工编号一致的回执，未重新发送。");
     if (r.status === "interrupted" || r.status === "cancelled")
       return yield* new CollaborationError({
         interrupted: true,
         message: "原生运行已中断，未自动重发。",
       });
     if (r.status === "failed") return yield* fail("原生工作会话未正常完成，未自动重发。");
-    if (r.status !== "completed" || !r.text?.trim())
+    if (r.status !== "completed")
       return yield* uncertain("原生运行缺少最终回执。请打开原会话核实，未自动重发。");
     if (
       (scopeVersion !== undefined && r.scope !== scopeVersion) ||
@@ -176,9 +184,12 @@ export const makeRecovery = Effect.gen(function* () {
       return yield* fail("人员规则或资料权限已变更，未采用旧会话结果。");
     if (x.mode === "edit")
       return yield* uncertain("服务在写入回执确认前退出。请在独立工作区核对差异，未重复写入。");
-    return x.mode === "supervisor"
-      ? yield* parseDecision(r.text)
-      : { reply: r.text, invitations: [] };
+    const text = yield* finalReply(
+      { projectId: ProjectId.make(r.project), threadId: ThreadId.make(x.threadId) },
+      RunId.make(x.runId),
+    );
+    if (!text) return yield* uncertain("原生运行缺少最终回执。请打开原会话核实，未自动重发。");
+    return x.mode === "supervisor" ? yield* parseDecision(text) : { reply: text, invitations: [] };
   });
   return { save, batch, finish, previous, pending, reconcile, reply };
 });

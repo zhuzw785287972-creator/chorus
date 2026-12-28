@@ -15,6 +15,7 @@ export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
   readonly nativeSubagents?: boolean;
+  readonly runtimeOnly?: boolean;
   readonly homeWidgets?: boolean;
 }
 
@@ -45,6 +46,19 @@ export function buildCodexAdditionalContext(
   toolsAvailable: boolean | T3CodeToolAvailability = true,
 ): Record<string, V2AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
+  const runtimeContext = {
+    t3_code_runtime: {
+      kind: "application" as const,
+      value: buildRuntimeInstructions({
+        harness: "Codex",
+        ...runtime,
+        ...(availability.runtimeOnly
+          ? { pullRequestLinking: false, agentFeedback: "off" as const }
+          : {}),
+      }),
+    },
+  };
+  if (availability.runtimeOnly) return runtimeContext;
   const tools = toolInstructions(availability);
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
@@ -57,10 +71,7 @@ export function buildCodexAdditionalContext(
         { kind: "application" as const, value: section },
       ]),
     ),
-    t3_code_runtime: {
-      kind: "application",
-      value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
-    },
+    ...runtimeContext,
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
 }

@@ -24,11 +24,20 @@ const join = (blocks: RuleBlocks) => blocks.map((b) => b.text).join("\n");
 export const makePeople = Effect.fn("Collaboration.people")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
-  const history = Effect.fn("Collaboration.history")(function* (id: string | null = null) {
+  const history = Effect.fn("Collaboration.history")(function* (
+    id: string | null = null,
+    currentEmployees = false,
+  ) {
+    const filter = currentEmployees
+      ? sql`(person,version) IN (
+          SELECT p.id,(SELECT max(v.version) FROM collaboration_rules v WHERE v.person=p.id)
+          FROM collaboration_profiles p WHERE p.lead=0)`
+      : sql`person IN (SELECT id FROM collaboration_profiles)`;
     const rows = yield* sql<
       Omit<RuleVersion, "blocks"> & { blocks: string }
     >`SELECT person,version,author,at,blocks,restored
-      FROM collaboration_rules WHERE (${id} IS NULL OR person=${id}) AND person IN (SELECT id FROM collaboration_profiles) ORDER BY version DESC`;
+      FROM collaboration_rules WHERE ${filter} ${id === null ? sql`` : sql`AND person=${id}`}
+      ORDER BY version DESC`;
     return yield* Effect.forEach(rows, (row) =>
       decodeBlocks(row.blocks).pipe(Effect.map((blocks) => ({ ...row, blocks }))),
     );
@@ -97,7 +106,7 @@ export const makePeople = Effect.fn("Collaboration.people")(function* () {
     if (/[\n\r]/.test(change.text)) return yield* fail("每次只允许维护一个 SOUL 段落。");
     const block = change.block === null ? null : v.blocks.find((b) => b.id === change.block);
     if (block === undefined || block?.protected)
-      return yield* fail("该 SOUL 段落由用户保护或已移除，主管不能修改。");
+      return yield* fail("该 SOUL 段落由用户保护或已移除，助理不能修改。");
     const next = {
       id: block?.id ?? (yield* random.uuidV4()),
       text: change.text,
@@ -119,9 +128,11 @@ export const makePeople = Effect.fn("Collaboration.people")(function* () {
         messages: number;
       }
     >`SELECT m.person,
-      coalesce(s.version,0) AS version,coalesce(s.access,'project') AS access,
+      coalesce(s.version,0) AS version,
+      CASE WHEN r.is_global THEN 'brief' ELSE coalesce(s.access,'project') END AS access,
       coalesce(s.files,'[]') AS files,coalesce(s.messages,1) AS messages,coalesce(s.images,1) AS images
       FROM collaboration_members m JOIN collaboration_profiles p ON p.id=m.person
+      JOIN collaboration_rooms r ON r.id=m.room
       LEFT JOIN collaboration_scopes s ON s.room=m.room AND s.person=m.person WHERE m.room=${room} AND p.lead=0`;
     return yield* Effect.forEach(rows, (row) =>
       decodeFiles(row.files).pipe(
@@ -151,9 +162,9 @@ export const makePeople = Effect.fn("Collaboration.people")(function* () {
     direct = false,
   ) {
     const s = (yield* scopes(room)).find((s) => s.person === id);
-    if (!s) return yield* fail("该员工不在当前群中。");
+    if (!s) return yield* fail("该 Agent 不在当前群中。");
     if ((!s.messages && request.sources?.length) || (!s.images && request.images?.length))
-      return yield* fail("该员工无权接收引用消息或图片。");
+      return yield* fail("该 Agent 无权接收引用消息或图片。");
     const named = !!(request.files?.length || approvedFiles);
     const access =
       named && request.access !== "brief"

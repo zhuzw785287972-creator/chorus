@@ -66,10 +66,10 @@ export const readOrcaDirectory = Effect.fn("desktop.readOrcaDirectory")(function
     "profile-state.db",
   );
   const location = yield* fs.realPath(file).pipe(Effect.orElseSucceed(() => ""));
-  if (file !== location) return failed("未找到本机 Orca 的默认员工档案。");
+  if (file !== location) return failed("未找到本机 Orca 的默认 Bot 档案。");
   const rows = yield* Effect.try({
     try: () => catalogue(file),
-    catch: () => failed("暂时无法读取 Orca 员工档案，请稍后重试。"),
+    catch: () => failed("暂时无法读取 Orca Bot 档案，请稍后重试。"),
   }).pipe(Effect.catch((error) => Effect.succeed(error)));
   if ("error" in rows) return rows;
   const profiles = yield* Effect.forEach(rows, ({ folder, role, ...row }) =>
@@ -103,7 +103,7 @@ export const readOrcaDirectory = Effect.fn("desktop.readOrcaDirectory")(function
         unavailable.role.length > 48 ||
         (row.department?.length ?? 0) > 48
       )
-        return { ...unavailable, problem: "姓名、岗位或部门名称不符合要求。" };
+        return { ...unavailable, problem: "名称、岗位或标签不符合要求。" };
       return { ...unavailable, soul, problem: null };
     }).pipe(
       Effect.orElseSucceed(() => ({
@@ -114,7 +114,7 @@ export const readOrcaDirectory = Effect.fn("desktop.readOrcaDirectory")(function
       })),
     ),
   );
-  return { profiles, error: profiles.length ? null : "本机 Orca 默认档案里没有员工。" };
+  return { profiles, error: profiles.length ? null : "本机 Orca 默认档案里没有 Bot。" };
 });
 
 export const previewOrcaDirectory = DesktopIpc.makeIpcMethod({

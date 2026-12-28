@@ -1,5 +1,5 @@
-import { generateCollaboration } from "@t3tools/provider-core/server/textGenerationOperations";
 import { TextGenerationError } from "@t3tools/contracts/git";
+import { localGrokId } from "@t3tools/contracts/collaboration";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { ProviderSetupError, type ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -246,6 +246,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         stamp({
           ...draft,
           auth: managedAuth,
+          ...(instanceId !== localGrokId ? { collaborationAccess: "project" as const } : {}),
           version: draft.version ?? executable.value.version,
           usageLimits,
           models: draft.models.map((model) => ({
@@ -392,8 +393,6 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       protect("generateThreadTitle", nativeGeneration.generateThreadTitle(value)),
     generateReviewGuide: (value) =>
       protect("generateReviewGuide", nativeGeneration.generateReviewGuide(value)),
-    generateCollaboration: (value) =>
-      protect("generateCollaboration", generateCollaboration(nativeGeneration, value)),
     generateTranscriptionPostProcessing: (value) =>
       protect(
         "generateTranscriptionPostProcessing",

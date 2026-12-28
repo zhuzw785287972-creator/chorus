@@ -284,7 +284,7 @@
     padding: 0 var(--pad);
   }
   .stream {
-    padding-block: 16px 24px;
+    display: flow-root;
   }
   .date {
     font-size: 11px;
@@ -438,7 +438,6 @@
   .tools [data-link] {
     padding: 4px 5px;
   }
-  .branch,
   .demoLabel {
     font-size: 12px;
     max-width: 55%;
@@ -644,16 +643,6 @@
     color: var(--mut);
     padding: 24px 8px;
     font-size: 13px;
-  }
-  .menu {
-    position: absolute;
-    z-index: 9;
-    border: 1px solid var(--line);
-    box-shadow: 0 6px 30px #0002;
-    background: var(--popover);
-    border-radius: 12px;
-    padding: 6px;
-    min-width: 193px;
   }
   [hidden] {
     display: none !important;
@@ -988,18 +977,9 @@
     border-color: var(--line);
     color: var(--mut);
   }
-  .menu {
-    background: var(--popover);
-  }
-  .menu .person {
-    width: 100%;
-  }
   @media (max-height: 820px) {
     .msg {
       margin-bottom: 18px;
-    }
-    .stream {
-      padding-block: 11px 16px;
     }
     .date {
       margin-bottom: 12px;
@@ -1187,21 +1167,6 @@
   .formField {
     min-width: 0;
   }
-  & .menu {
-    position: absolute;
-    bottom: calc(100% + 6px);
-    z-index: 12;
-    max-height: min(55dvh, 360px);
-    max-width: 90%;
-    overflow: auto;
-  }
-  .menu.mentions {
-    left: 9px;
-    width: 260px;
-  }
-  & .menu .person .fill {
-    overflow: hidden;
-  }
   & .tools [data-send]:disabled {
     background: var(--hover);
     color: var(--mut);
@@ -1274,9 +1239,6 @@
   & .staffPane .query input {
     padding-left: 34px;
   }
-  & .menu svg {
-    flex-shrink: 0;
-  }
   & .right .tab {
     display: inline-flex;
     align-items: center;
@@ -1298,7 +1260,7 @@
   }
 }
 
-.collaborationWorkspace .entry:not(:last-child) .msg {
+.collaborationWorkspace .entry .msg {
   margin-bottom: 23px;
 }
 
@@ -1309,7 +1271,6 @@
 .collaborationWorkspace .staffGrid > span {
   min-width: 0;
 }
-.collaborationWorkspace .menu,
 .collaborationWorkspace .box {
   color: var(--foreground);
 }
@@ -1321,12 +1282,12 @@
   overflow-wrap: anywhere;
 }
 @media (max-height: 820px) {
-  .collaborationWorkspace .entry:not(:last-child) .msg {
+  .collaborationWorkspace .entry .msg {
     margin-bottom: 18px;
   }
 }
 @media (max-width: 740px) {
-  .collaborationWorkspace .entry:not(:last-child) .msg {
+  .collaborationWorkspace .entry .msg {
     margin-bottom: 16px;
   }
 }
