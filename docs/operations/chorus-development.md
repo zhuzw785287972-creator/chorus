@@ -1,6 +1,11 @@
 # 本地开发与验证
 
-从已有的 Chorus 仓库开始。当前主目录是 `~/Documents/code/chorus`，默认分支是 `main`。直接克隆 T3 Code 官方仓库只会得到上游代码。以下命令在准备开发的工作树根目录执行。换工作树或重开终端后重新设置环境。
+首次开发先克隆 Chorus 的 `main`。已有工作树时，直接从该工作树的根目录开始。换工作树或重开终端后，重新设置环境。
+
+```sh
+git clone https://github.com/zhuzw785287972-creator/chorus.git
+cd chorus
+```
 
 ## 安装依赖
 
@@ -59,11 +64,19 @@ vp run dev:desktop --home-dir "$(mktemp -d)" --no-seed
 
 改动前对照 [AGENTS.md](../../AGENTS.md)。分支、工作树、会话、模型选择和差异视图优先复用原生能力。分工偏好写在 SOUL 中。应用权限、可写文件和验收命令由服务端校验。保留第三方授权页要求的注册名称和旧数据标识。
 
+## 仓库检查
+
+[Chorus CI](../../.github/workflows/ci.yml) 和 [Agent 上下文预算](../../.github/workflows/agent-context-budget.yml) 都使用 GitHub 托管的 Ubuntu 运行器。启用 Actions 后，前者检查推送到 `main` 的改动和面向 `main` 的 PR，后者在 PR 修改上下文预算时与基准分支比较。两项检查只读仓库，不负责打包、签名、部署或发布。
+
+关闭 Actions 时，推送不会触发云端检查。可以在本地执行 `node --test .github/scripts/workflow-credentials.test.cjs` 核对工作流权限，再按下面的步骤验证实际改动。私密漏洞报告和仓库安全告警由 GitHub 单独管理。
+
+原先由上游工作流调用的独立检查仍可手动运行。构建 Web 后，从仓库根目录用 `node apps/web/scripts/verify-eager-chunks.ts` 检查首屏资源，用 `node apps/web/scripts/verify-built-boot.ts` 在 Chromium 中验证启动。检查可信的 CLI 归档时，运行 `node scripts/smoke-cli-archive.ts --archive <归档路径> --expect-version <版本号>`。上游 Nitro 客户端的 iOS 构建指纹脚本保留在 `apps/mobile-nitro/scripts/ios-release-identity.ts`，不参与 Chorus 的 Android 构建。
+
 ## 针对性验证
 
 Web 的浏览器用例需要 Playwright 的 Chromium。首次或浏览器版本变化时在根目录运行 `pnpm --filter @t3tools/web exec playwright install chromium --only-shell`。已配置 `PLAYWRIGHT_BROWSERS_PATH` 时，安装和测试要使用同一位置。
 
-从根目录运行协作、迁移和项目移除相关测试。以下范围适合这次 0.1.31 的改动，其他修改还要覆盖实际受影响的模块。
+从根目录运行协作、迁移和项目移除相关测试。以下命令是示例，其他修改还要覆盖实际受影响的模块。
 
 ```sh
 (cd apps/server && vp test run src/collaboration/ src/project/ProjectService.deletion.test.ts src/persistence/Migrations.test.ts --maxWorkers=3)

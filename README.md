@@ -52,6 +52,12 @@ Agent 和项目文件都在 Mac 上，使用手机时请让 Mac 保持唤醒和�
 
 4. **连接手机（可选）。** 在 Mac 和 Android 两端用同一账号登录 T3 Connect。若有多台电脑，选择目标 Mac。若已开启设备审批，在受信任的设备上批准连接。详见 [Android 构建与连接](./docs/operations/chorus-android.md)。
 
+## 反馈与参与
+
+[报告问题](https://github.com/zhuzw785287972-creator/chorus/issues/new?template=bug_report.yml) · [功能建议](https://github.com/zhuzw785287972-creator/chorus/discussions/categories/ideas) · [使用问答](https://github.com/zhuzw785287972-creator/chorus/discussions/categories/q-a) · [参与开发](./CONTRIBUTING.md)
+
+如涉及密钥泄露、设备访问或权限绕过，请[私密报告安全问题](https://github.com/zhuzw785287972-creator/chorus/security/advisories/new)，避免在公开讨论中贴出敏感信息。
+
 ## 项目文档与许可
 
 [文档目录](./docs/README.md) · [开发约定](./AGENTS.md) · [同步 T3 Code 官方源码](./docs/operations/chorus-upstream.md)

@@ -1,119 +1,51 @@
-name: Bug report
-description: Report broken behavior, regressions, crashes, or reliability issues.
-title: "[Bug]: "
-labels:
-  - bug
-  - needs-triage
+name: 报告 Chorus 问题
+description: 报告崩溃、功能异常、界面或设备同步问题。
+title: "[Bug] "
+labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Use this form for broken behavior, regressions, crashes, or reliability problems.
-        Feature requests belong in [Discussions](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-        Search existing issues first and keep the report focused on one problem.
-
-  - type: checkboxes
-    id: checks
-    attributes:
-      label: Before submitting
-      options:
-        - label: I searched existing issues and did not find a duplicate.
-          required: true
-        - label: I included enough detail to reproduce or investigate the problem.
-          required: true
-
+        这里的内容会公开。请先搜索已有问题，去掉日志和截图中的账号、密钥、配对链接、项目路径与私人对话。
+        安全问题请用[私密报告](https://github.com/zhuzw785287972-creator/chorus/security/advisories/new)，新功能请到[功能建议](https://github.com/zhuzw785287972-creator/chorus/discussions/categories/ideas)。
   - type: dropdown
-    id: area
+    id: surface
     attributes:
-      label: Area
-      description: Which part of the project is affected?
+      label: 哪端出现了问题？
+      multiple: true
       options:
-        - apps/web
-        - apps/server
-        - apps/desktop
-        - apps/mobile
-        - packages/contracts or packages/shared
-        - Build, CI, or release tooling
-        - Docs
-        - Not sure
+        - macOS 桌面端
+        - Android 手机端
+        - Web
+        - 服务端或 Agent
+        - 其他或不确定
     validations:
       required: true
-
-  - type: textarea
-    id: steps
-    attributes:
-      label: Steps to reproduce
-      description: Provide a minimal, deterministic repro.
-      placeholder: |
-        1. Start the app with ...
-        2. Open ...
-        3. Disconnect the network
-        4. Reconnect and send another prompt
-    validations:
-      required: true
-
-  - type: textarea
-    id: expected
-    attributes:
-      label: Expected behavior
-      placeholder: The thread should resume normally and accept the new message.
-    validations:
-      required: true
-
-  - type: textarea
-    id: actual
-    attributes:
-      label: Actual behavior
-      placeholder: The composer clears, no new turn starts, and the session stays in a pending state.
-    validations:
-      required: true
-
-  - type: dropdown
-    id: impact
-    attributes:
-      label: Impact
-      description: How bad is this in practice?
-      options:
-        - Blocks work completely
-        - Major degradation or frequent failure
-        - Minor bug or occasional failure
-        - Cosmetic issue
-    validations:
-      required: true
-
   - type: input
     id: version
     attributes:
-      label: Version or commit
-      description: Release version, commit SHA, or branch name if known.
-      placeholder: main @ abc1234
-
-  - type: input
-    id: environment
-    attributes:
-      label: Environment
-      description: OS, browser or desktop app version, Node/Bun version, provider/model if relevant.
-      placeholder: macOS 15.3, Chrome 135, Bun 1.3.9, Codex app-server ...
-
+      label: 版本和环境
+      description: 写明 Chorus 版本或提交号、系统版本。涉及跨设备同步时请写两端版本。
+      placeholder: 例如 macOS 15 和 Android 15，两端均为 Chorus 0.1.42
   - type: textarea
-    id: logs
+    id: steps
     attributes:
-      label: Logs or stack traces
-      description: Paste the most relevant output only. Redact secrets.
-      render: shell
-
-  - type: upload
-    id: attachments
-    attributes:
-      label: Screenshots, recordings, or supporting files
-      description: Upload screenshots, short recordings, repro archives, or log files. Redact secrets before uploading.
+      label: 如何复现？
+      placeholder: |
+        1. 在桌面端新建全局对话，输入文字但不发送。
+        2. 在已连接的手机上打开同一条对话。
     validations:
-      required: false
-      accept: ".png,.jpg,.jpeg,.gif,.webp,.svg,.mp4,.mov,.webm,.log,.txt,.json,.zip"
-
+      required: true
   - type: textarea
-    id: workaround
+    id: expected
     attributes:
-      label: Workaround
-      description: If you found a temporary workaround, include it.
-      placeholder: Restarting the provider session clears the stuck state.
+      label: 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 请说明出现频率和影响。可以附上已脱敏的截图或必要的几行日志。
+    validations:
+      required: true

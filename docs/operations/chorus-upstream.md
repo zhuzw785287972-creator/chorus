@@ -12,13 +12,14 @@ Chorus 自己的 `main` 保留产品功能和历史。`upstream/main` 跟踪 [T3
 repo=$(git rev-parse --show-toplevel)
 git -C "$repo" status --short --branch
 git -C "$repo" worktree list
+git -C "$repo" remote get-url origin
 git -C "$repo" remote get-url upstream
 git -C "$repo" remote get-url --push upstream
 ```
 
 主目录应在 `main`，没有未提交文件。新工作树只包含已提交的内容。主目录有修改时先检查 `git diff`、`git diff --cached` 和未跟踪文件，单独备份并确认处理方式。需要带进升级版的改动应先在获准后提交。
 
-现有配置从 `https://github.com/pingdotgg/t3code.git` 读取，推送地址为 `DISABLED`。**仅在缺少 `upstream` 时**运行以下初始化命令。若已配置但地址不同，先确认来源。Chorus 自己的远端若以后添加，可另取名为 `origin`。
+现有配置从 `https://github.com/pingdotgg/t3code.git` 读取，推送地址为 `DISABLED`。**仅在缺少 `upstream` 时**运行以下初始化命令。若已配置但地址不同，先确认来源。维护者的 `origin` 指向 `https://github.com/zhuzw785287972-creator/chorus.git`。从个人 Fork 开发时，`origin` 可以指向自己的 Fork。
 
 ```sh
 git remote add --no-tags -t main upstream https://github.com/pingdotgg/t3code.git
@@ -56,6 +57,8 @@ git -C "$wt" merge --no-ff --no-commit "$target"
 | [Web 入口](../../apps/web/src/routes/_chat.collaboration.tsx)、侧栏与原生组件                                        | 如果上游换了接口，按新接口接入。检查工作树选择、模型选择、工作会话和返回原对话。                                                                                       |
 | [桌面打包](../../scripts/collaboration-mac)、[品牌处理](../../scripts/lib/chorus-ui.ts) 和 [项目图标](../../t3.json) | 对照 Node、Electron、依赖清单和产物路径。保留 Chorus 名称、数据目录和第三方授权标识。                                                                                  |
 | `package.json`、`pnpm-workspace.yaml`、`pnpm-lock.yaml` 和 `patches/`                                                | 先处理依赖与补丁冲突，再用合并后的工具版本检查锁文件。检查补丁的应用结果，避免格式化破坏补丁上下文。                                                                   |
+
+同步前检查上游新增或恢复的 `.github/workflows/`、复合 Action、协作模板和安全反馈地址。保留 Chorus 的反馈入口、只读检查及分支保护。上游发版、签名、中继部署、预览和贡献者管理流程由上游维护，合并时逐项核对，避免重新启用。用 `git -C "$wt" diff --cached --name-status -- .github CONTRIBUTING.md SECURITY.md` 查看这部分变动。
 
 有冲突或新出现的意外文件时先查明来源。提交前从磁盘重读合并结果，核对未暂存和已暂存两份差异。`--check` 若提示补丁上下文空格，逐项与上游原文件比对。
 

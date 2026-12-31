@@ -1,7 +1,12 @@
-# Security
+# Chorus 安全说明
 
-Report vulnerabilities to [security@t3.codes](mailto:security@t3.codes). The
-[security policy](.github/SECURITY.md) covers disclosure and safe harbor.
+请使用 [GitHub 私密漏洞报告](https://github.com/zhuzw785287972-creator/chorus/security/advisories/new) 联系 Chorus 维护者。报告内容和脱敏要求见[安全问题反馈](.github/SECURITY.md)。
+
+## Upstream trust model
+
+The following notes describe the inherited T3 Code server and its clients. When investigating
+Chorus, also check the active project, selected worktree, Agent permissions, and collaboration
+approvals for the reported session.
 
 The rest of this file is for agents and maintainers auditing T3 Code or triaging
 reports. It defines who is trusted with what, which boundaries a real finding

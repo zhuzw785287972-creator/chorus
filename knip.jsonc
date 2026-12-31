@@ -13,9 +13,6 @@
         ".coderabbit.config.ts",
         // scripts/i18n-untranslated.ts passes it to `vp lint --config`.
         "vite.i18n-audit.config.ts",
-        ".github/scripts/thread-transfer-report.cjs",
-        ".github/scripts/pr-limits.cjs",
-        ".github/scripts/test-delta.cjs",
       ],
       "vite": { "entry": [".github/**/*.test.cjs"] },
       "vitest": { "entry": [".github/**/*.test.cjs"] },
@@ -25,14 +22,11 @@
       "entry": ["workflow-authoring/fixtures/*.ts"],
     },
     "scripts": {
-      // Knip loads its preprocessor through a CLI option; native verification and
-      // worktree setup (from t3.json) run directly. release-desktop.yml bundles the
-      // Windows verify script with esbuild through a path knip does not trace,
-      // electron-builder loads the macOS signer and the macOS and Linux afterPack hooks by path, and mobile-e2e.ts runs
-      // agent-device's CLI by path, and mobile-behavior.ts spawns its runner by path.
-      // release-desktop.yml runs the desktop launch check through xvfb-run, which knip
-      // does not trace.
+      // These scripts are loaded by tools, build steps or by path rather than imports.
       "entry": [
+        // package.sh runs stage.mjs, which copies launch.cjs into Chorus.app.
+        "collaboration-mac/stage.mjs",
+        "collaboration-mac/launch.cjs",
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
         "generate-mobile-wrapped.ts",
@@ -49,6 +43,7 @@
         "setup-worktree.ts",
         "sign-macos.ts",
         "prepare-server-compile-cache.cjs",
+        "smoke-cli-archive.ts",
         "smoke-desktop-app.ts",
         "verify-windows-desktop-artifact.ts",
       ],
@@ -111,12 +106,13 @@
       "ignoreDependencies": ["playwright-core", "electron-builder"],
     },
     "apps/web": {
-      // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
-      // fixtures run under node.
+      // Standalone build checks, worktree setup and evidence fixtures run under Node.
       "entry": [
         "src/epubPreviewMain.tsx!",
         "src/components/wrapped/mobileWrappedEntry.tsx!",
         "src/components/wrapped/mobileWrappedUtilsShim.ts!",
+        "scripts/verify-built-boot.ts",
+        "scripts/verify-eager-chunks.ts",
         "scripts/warm-dep-cache.ts",
         "test/fixtures/**/*.mjs",
       ],
@@ -135,6 +131,7 @@
       "ignoreDependencies": ["@astrojs/check", "@t3tools/docs"],
     },
     "apps/mobile-nitro": {
+      "entry": ["src/index.tsx", "scripts/ios-release-identity.ts"],
       // Nitro UI loads the bundler plugin by its path in app.json.
       "ignore": ["bundler/stripImportMetaEnv.ts"],
     },

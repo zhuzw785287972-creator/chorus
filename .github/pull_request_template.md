@@ -1,50 +1,15 @@
-<!--
-Read CONTRIBUTING.md before opening a PR. Review capacity is limited, and meeting
-the requirements does not guarantee review or merging. Solve one underlying problem.
-The same requirements apply to drafts. Draft status does not defer triage or closure.
-Use a conventional commit title in plain language, such as "fix(web): new threads no longer spike CPU".
--->
+## 解决的问题
 
-## Problem
+<!-- 说明用户遇到的问题和预期结果。有相关 Issue 或讨论时请附链接。 -->
 
-<!-- Explain the problem in a sentence or two. Include expected behavior and
-reproduction steps or environment where relevant. -->
+## 修改内容
 
-## Change
+<!-- 概括关键改动，指出对已有数据、权限、协作或兼容性的影响。 -->
 
-<!-- Explain how this fixes the problem. If it spans components or clients,
-explain why those changes are needed for the same fix. Split independent fixes. -->
+## 影响范围（Surfaces）
 
-## Surfaces
+<!-- 按需说明桌面、Web、Android、其他移动客户端、共享逻辑和 Agent 接口的变化。纯文档或仓库配置可删除此节。 -->
 
-<!-- For each client line, say "done", or name the feature left out and the reason in
-docs/internals/18_client-parity.md that applies ("Electron pop-out", "mobile has no MCP settings page").
-The client-runtime and agents lines may say why none was needed ("rendering only", "no new capability").
-A follow-up, "deferred", "separate PR" or "N/A" is not a reason: every client ships in this PR.
-Delete this section only when the PR touches no client, contract or user-triggered capability. -->
+## 验证结果
 
-- Web / desktop:
-- Mobile (`apps/mobile`):
-- Nitro (`apps/mobile-nitro`, the future mobile client):
-- Shared logic in `client-runtime`:
-- Agents (MCP tool):
-
-## Scope
-
-<!-- We accept bug fixes, not features. Link the issue that shows the bug. For a
-small fix of an obvious bug, say why it needs no issue. If a maintainer asked for
-this PR, link the request. -->
-
-## Verification
-
-<!-- Describe the focused tests or manual checks you ran and the observed results
-for the changed behavior. Ephemeral repro output or before/after captures satisfy
-verification when a narrow fix does not warrant a permanent CI test ("Tests kept: none"
-is fine). State anything you could not check. "Tests pass" alone is insufficient;
-broad repo-wide checks are not required.
-
-For UI changes, include clear before/after screenshots. Include a short recording
-when motion, timing, transitions, or interaction details are needed to demonstrate
-the change. Upload evidence to GitHub and embed or link it here. Never commit PR-only assets. -->
-
-<!-- If you used an agent, end with the model and harness that did the work. -->
+<!-- 写明如何复现、实际验证结果和未验证的部分。界面调整可附脱敏的前后对比图。 -->

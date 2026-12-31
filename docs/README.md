@@ -5,6 +5,8 @@
 | [使用 Chorus](./user/chorus.md)                          | 第一次配置助理、跨项目协作、调整权限、验收与应用交付 |
 | [本地开发与验证](./operations/chorus-development.md)     | 安装依赖、启动隔离环境、定位代码、运行回归测试       |
 | [macOS 打包与升级](./operations/chorus-macos.md)         | 构建 Apple Silicon 版本、校验 ZIP、保留数据和回退    |
+| [Android 构建与连接](./operations/chorus-android.md)     | 构建手机端、检查签名、连接桌面端                     |
+| [问题反馈与贡献](../CONTRIBUTING.md)                     | 提交问题、提出建议、准备合并请求                     |
 | [同步 T3 Code 官方源码](./operations/chorus-upstream.md) | 获取上游增量、处理冲突、独立验收和清理工作树         |
 
 [返回 Chorus 首页](../README.md)
@@ -47,7 +49,7 @@ New to T3 Code? Start with the **[User Guide & Index](./user/README.md)** for ho
 ## Working on T3 Code
 
 Start with the [development runbook](./operations/00_development.md),
-[contribution policy](../CONTRIBUTING.md), and [trademark policy](../TRADEMARK.md).
+[upstream contribution policy](https://github.com/pingdotgg/t3code/blob/main/CONTRIBUTING.md), and [trademark policy](../TRADEMARK.md).
 
 Internal docs preserve architectural decisions, trust boundaries, conventions, and cross-cutting
 traps that the source alone does not explain. Most code changes do not need an internal

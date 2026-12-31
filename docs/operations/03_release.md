@@ -1,4 +1,8 @@
-# Release Runbook
+# T3 Code release runbook (upstream reference)
+
+> Chorus 使用本地的 [macOS 构建](./chorus-macos.md)和 [Android 构建](./chorus-android.md)流程。以下发布渠道、凭证、域名和自动化只用于解释上游实现。在 Chorus 推送代码或创建标签不会启动这些发布流程。
+>
+> 下文的工作流路径均相对于 [T3 Code 上游基线](https://github.com/pingdotgg/t3code/tree/cf024c7b213ea9fbcf61dcb4ddc307e0a24b7747/.github)。
 
 Unified release workflow: `.github/workflows/release.yml`. Beta is a product label, not a release channel—channels remain `stable` and `nightly` (plus `preview` for maintainer test builds). Changing the label strands macOS installs older than `keepMacAppName` in `DesktopUpdates.ts`: they are renamed and do not relaunch, so wait until few remain.
 

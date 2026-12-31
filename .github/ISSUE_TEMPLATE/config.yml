@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Feature request
-    url: https://github.com/pingdotgg/t3code/discussions/categories/ideas
-    about: Suggest an improvement or new capability in Discussions.
+  - name: 功能建议
+    url: https://github.com/zhuzw785287972-creator/chorus/discussions/categories/ideas
+    about: 说说你在什么场景下想用 Chorus 完成什么事。
+  - name: 使用帮助
+    url: https://github.com/zhuzw785287972-creator/chorus/discussions/categories/q-a
+    about: 询问安装、设备连接、Agent 配置或协作流程。
+  - name: 私密报告安全漏洞
+    url: https://github.com/zhuzw785287972-creator/chorus/security/advisories/new
+    about: 涉及凭证泄露、越权访问或其他安全问题，请私下联系维护者。

@@ -1,5 +1,7 @@
 # Triage an issue
 
+> **Chorus 用户**请从[本仓库的问题模板](https://github.com/zhuzw785287972-creator/chorus/issues/new?template=bug_report.yml)反馈，安全问题请[私密报告](../../.github/SECURITY.md)。下面介绍的上游 `t3 triage` 会引导你向 T3 Code 提交报告，使用前请核对目标仓库。
+
 Let your own coding agent investigate a T3 Code problem—reading local logs/state, inspecting the source for your installed version, checking known issues, and helping draft a GitHub issue. The agent always asks before applying fixes or posting anything.
 
 ## In the app

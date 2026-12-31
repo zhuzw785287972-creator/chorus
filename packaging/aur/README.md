@@ -6,8 +6,8 @@ repackage the official x86_64 and ARM64 AppImages from GitHub Releases.
 
 ## Publishing
 
-The release workflow calls `.github/workflows/publish-aur.yml` after publishing a GitHub release;
-the workflow can also be run manually for a specific tag. It selects the stable or nightly
+Chorus does not publish these packages. The upstream [AUR workflow](https://github.com/pingdotgg/t3code/blob/cf024c7b213ea9fbcf61dcb4ddc307e0a24b7747/.github/workflows/publish-aur.yml) runs after a T3 Code release.
+The workflow can also be run manually for a specific tag. It selects the stable or nightly
 package, then updates its version and both architectures' asset names and checksums, builds it
 for the host architecture, regenerates `.SRCINFO`, and pushes it to the AUR.
 

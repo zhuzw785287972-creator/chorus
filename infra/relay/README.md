@@ -139,14 +139,16 @@ one of those outputs changed, and `T3CODE_RELAY_CLIENT_CONFIG_ENV` redirects it 
 
 ### Deployment CI
 
-The relay is versioned separately from client releases. `.github/workflows/deploy-relay.yml` plans
+These instructions describe the upstream T3 Code deployment. Chorus does not deploy relays, run preview environments or need production credentials in GitHub Actions.
+
+The relay is versioned separately from client releases. [The upstream deployment workflow](https://github.com/pingdotgg/t3code/blob/cf024c7b213ea9fbcf61dcb4ddc307e0a24b7747/.github/workflows/deploy-relay.yml) plans
 the `prod` stage on every push to `main`; when Alchemy detects changes (or `force` is set on
 `workflow_dispatch`), it deploys the persistent `staging` stage (using the un-gated `relay-staging`
 GitHub environment) and runs `test:live` against it before deploying `prod`. Stable and nightly
 release builds both resolve their static public config from the `production` GitHub environment.
 Labeling a same-repository PR `relay:preview` deploys a `pr-<number>` stage, verifies it with
 `test:live`, and the cleanup workflow tears it down; see
-[`relay-preview.yml`](../../.github/workflows/relay-preview.yml). Developers can deploy personal
+[`relay-preview.yml`](https://github.com/pingdotgg/t3code/blob/cf024c7b213ea9fbcf61dcb4ddc307e0a24b7747/.github/workflows/relay-preview.yml). Developers can deploy personal
 non-production stages locally with any stage name other than `prod`.
 
 The repository must define these Actions variables shared by relay deployments:
