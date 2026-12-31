@@ -1,3 +1,4 @@
+import { mobileProduct } from "../../lib/mobileBranding";
 import {
   draftProblem,
   draftProblemCopy,
@@ -164,7 +165,7 @@ export function McpServerSheet(props: {
           ? gt`Add an MCP server`
           : mode.kind === "edit"
             ? gt`Edit ${{ server: mode.name }}`
-            : gt`Add ${{ server: mode.name }} to T3 Code`
+            : gt`Add ${{ server: mode.name }} to ${{ product: mobileProduct }}`
       }
       fullHeight
       open={finished === null}
@@ -210,7 +211,7 @@ export function McpServerSheet(props: {
     >
       <SheetFormScrollView ref={scroll}>
         {mode.kind === "add" ? (
-          <ListSection title={gt`How T3 Code reaches it`} separated>
+          <ListSection title={gt`How ${{ product: mobileProduct }} reaches it`} separated>
             <ListChoiceRow
               label={gt`Command`}
               selected={!http}
@@ -239,7 +240,7 @@ export function McpServerSheet(props: {
             }
             footer={[
               mode.kind === "import"
-                ? gt`Every agent gets it from T3 Code. The agent's own config stays as it is.`
+                ? gt`Every agent gets it from ${{ product: mobileProduct }}. The agent's own config stays as it is.`
                 : listed.length > 1
                   ? gt`Every agent on the environments you choose gets it.`
                   : m(
@@ -254,7 +255,7 @@ export function McpServerSheet(props: {
                 : []),
               ...(mode.kind === "import" && mode.server.dropped.length > 0
                 ? [
-                    gt`T3 Code doesn't keep these settings: ${{ settings: mode.server.dropped.join(", ") }}.`,
+                    gt`${{ product: mobileProduct }} doesn't keep these settings: ${{ settings: mode.server.dropped.join(", ") }}.`,
                   ]
                 : []),
             ].join("\n")}

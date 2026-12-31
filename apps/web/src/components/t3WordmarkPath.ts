@@ -1,7 +1,6 @@
-import { APP_BASE_NAME } from "../branding";
-import { COLLABORATION_APP_NAME } from "../branding.logic";
+import { isChorus } from "../branding";
 
-export const isChorus = APP_BASE_NAME === COLLABORATION_APP_NAME;
+export { isChorus };
 
 // 年度回顾的画布和倒影只用图标中的单色字形。
 export const T3_WORDMARK_VIEWBOX = isChorus

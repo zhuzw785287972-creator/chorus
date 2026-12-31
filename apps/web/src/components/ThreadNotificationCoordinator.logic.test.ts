@@ -2,10 +2,19 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   createThreadNotificationGate,
+  roomActivity,
   isSnoozedForNotification,
   RELEASED_COMPLETION_GRACE_MS,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
+
+it("announces only a current room status even when the previous reply is still visible", () => {
+  expect(roomActivity({ lastAlert: "reply" }, true)).toBe("working");
+  expect(roomActivity({ lastAlert: "reply", pending: 1 }, false)).toBe("approval");
+  expect(roomActivity({ lastAlert: "error" }, false)).toBe("failed");
+  expect(roomActivity({ lastAlert: "reply" }, false)).toBe("done");
+  expect(roomActivity({ lastAlert: null }, false)).toBeNull();
+});
 
 const working: ThreadNotificationObservation = {
   attention: null,

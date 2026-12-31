@@ -35,6 +35,8 @@ export RD_BUILD_TAG=check270
 
 ## 从源码生成应用和 ZIP
 
+要启用 T3 Connect，请先在构建目录准备[公开连接配置](./chorus-android.md#启用-t3-connect)。桌面版与手机端应使用同一套配置。
+
 `T3CODE_COLLABORATION_DESKTOP=1` 要在服务端、Web 和 Electron 三次构建**之前**生效。只在启动时设置，无法补回构建阶段遗漏的品牌文案。该命令为每次打包生成一个新目录，输出路径在最后两行。
 
 ```sh

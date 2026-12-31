@@ -12,6 +12,7 @@ import {
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
 import { BearerConnectionTarget, RelayConnectionTarget } from "./model.ts";
 import {
+  addressLabelText,
   connectionRouteId,
   connectionRouteKind,
   connectionRouteLabelText,
@@ -104,11 +105,16 @@ describe("connection routes", () => {
     expect(isDirectUploadConnection(null)).toBe(false);
   });
 
-  it("translates the Tailscale HTTPS label", () => {
+  it("translates connection settings labels and keeps public hostnames", () => {
     const resolve: M = (encodedMsg, options) => {
       const english = mSource(encodedMsg, options);
       return `[${english}]` as typeof english;
     };
+    expect(addressLabelText("public", "https://desk.example.com:8443/", resolve)).toBe(
+      "desk.example.com",
+    );
+    expect(addressLabelText("public", null, resolve)).toBe("[Remote link]");
+    expect(addressLabelText("public", "invalid url", resolve)).toBe("[Remote link]");
     expect(connectionRouteLabelText(TAILNET, resolve)).toBe("[Tailscale HTTPS]");
     expect(
       connectionRouteLabelText(direct("ts", "http://desk.tail1234.ts.net:3773/"), resolve),

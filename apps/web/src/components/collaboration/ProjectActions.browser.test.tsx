@@ -1,5 +1,6 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { getClientSettings, __setClientSettingsForTests } from "../../hooks/useSettings";
 import { useUiStateStore } from "../../uiStateStore";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -88,7 +89,37 @@ it("uses the native context menu for both entry points, protects rooms and resto
   await userEvent.keyboard("{Escape}");
 });
 
+it("groups checkouts visually but never combines their actions or mixes pinned and archived projects", async () => {
+  const original = getClientSettings();
+  __setClientSettingsForTests({
+    ...original,
+    sidebarProjectGroupingMode: "repository",
+    sidebarProjectSortOrder: "updated_at",
+  });
+  try {
+    await using _screen = await render(
+      sidebar([
+        project("alpha"),
+        project("beta"),
+        project("pin", { pinnedAt: now }),
+        project("old", { archivedAt: now }),
+      ]),
+    );
+    const entry = (name: string) => page.getByRole("button", { name, exact: true }).element();
+    const group = entry("alpha").closest("section[aria-label]");
+    expect(group).not.toBeNull();
+    expect(group).toContainElement(entry("beta"));
+    expect(group).not.toContainElement(entry("pin"));
+    expect(group?.textContent).not.toContain("old");
+    expect(group!.querySelector('[draggable="true"]')).toBeNull();
+  } finally {
+    __setClientSettingsForTests(original);
+  }
+});
+
 it("reorders by dragging within a section, preserving the pinned boundary", async () => {
+  const original = getClientSettings();
+  __setClientSettingsForTests({ ...original, sidebarProjectSortOrder: "manual" });
   const previous = useUiStateStore.getState().projectOrder;
   try {
     useUiStateStore.setState({ projectOrder: [] });
@@ -105,6 +136,7 @@ it("reorders by dragging within a section, preserving the pinned boundary", asyn
       "local:/work/two",
     ]);
   } finally {
+    __setClientSettingsForTests(original);
     useUiStateStore.setState({ projectOrder: previous });
   }
 });

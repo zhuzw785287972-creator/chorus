@@ -16,6 +16,9 @@ import {
 import { layerWithRegistry } from "../../testkit/ProviderReplayHarness.ts";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import { layerSingle } from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { openReply, previewReply, publicReply, replyStream } from "./liveReplies.ts";
+import * as DateTime from "effect/DateTime";
+import { RunId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { prepareNativePrompt } from "./nativeThreads.ts";
 import { clearPrompt, ManagedThread } from "./managed.ts";
 import { employeePrompt } from "./instructions.ts";
@@ -151,4 +154,79 @@ it.live(
         Effect.provide(Layer.merge(layer, databaseLayer)),
       );
     }),
+);
+
+it("previews only public text, including split escapes, without disclosing dispatch data or edits", () => {
+  assert.equal(
+    publicReply('{"invitations":[{"reply":"私密","question":"工作细节"}],"reply":"已核对', "reply"),
+    "已核对",
+  );
+  assert.equal(
+    publicReply('{"reply":"已核对\\n\\"边界\\"","soul":"内部', "reply"),
+    '已核对\n"边界"',
+  );
+  assert.equal(publicReply('{"reply":"已核对\\', "reply"), "已核对");
+  assert.equal(publicReply('{"reply":"已核对\\u4e', "reply"), "已核对");
+  assert.equal(publicReply('{"reply":"已核对\\\\u4e', "reply"), "已核对\\u4e");
+  assert.equal(publicReply('{"reply":"\\uD83D', "reply"), "");
+  assert.equal(publicReply('{"reply":"\\uD83D\\uDD0E', "reply"), "🔎");
+  assert.equal(
+    publicReply('```json\n{"summary":"已完成","edits":[{"after":"代码"}]', "summary"),
+    "已完成",
+  );
+  assert.equal(publicReply('{"invitations":[{"reply":"不可见"}]', "reply"), "");
+  assert.equal(publicReply('{"edits":[{"after":"私密"}]', "text"), "");
+  assert.equal(publicReply("普通回答", "text"), "普通回答");
+  assert.equal(publicReply("普通回答", "reply"), "普通回答");
+  assert.equal(publicReply("普通回答", "summary"), "");
+});
+
+it.effect("keeps previews within their run and closes them with the original request", () =>
+  Effect.gen(function* () {
+    const input = { room: "room", execution: "exec", runId: "run" };
+    const target = yield* openReply(input.execution, {
+      room: input.room,
+      threadId: "thread",
+      format: "reply",
+    });
+    target.runId = input.runId;
+    const now = DateTime.makeUnsafe(0);
+    const item = {
+      id: TurnItemId.make("item"),
+      messageId: MessageId.make("message"),
+      threadId: ThreadId.make("thread"),
+      runId: RunId.make(input.runId),
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "running",
+      title: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+      type: "assistant_message",
+      streaming: true,
+      phase: "final_answer",
+      text: '{"reply":"可见',
+    } as const;
+    assert.isUndefined(previewReply("other", item));
+    assert.isUndefined(previewReply("exec", { ...item, runId: RunId.make("wrong") }));
+    assert.isUndefined(previewReply("exec", { ...item, delivery: "async" }));
+    assert.isUndefined(previewReply("exec", { ...item, phase: "commentary" }));
+    assert.isUndefined(previewReply("exec", { ...item, parentItemId: TurnItemId.make("other") }));
+    yield* previewReply("exec", item)!;
+    const current = (request: typeof input) =>
+      Stream.runCollect(replyStream(request).pipe(Stream.take(1)));
+    assert.deepEqual(yield* current(input), ["可见"]);
+    assert.deepEqual(yield* current({ ...input, room: "other" }), [""]);
+    assert.deepEqual(yield* current({ ...input, runId: "other" }), [""]);
+    return replyStream(input);
+  }).pipe(
+    Effect.scoped,
+    Effect.flatMap(Stream.runCollect),
+    Effect.tap((values) => Effect.sync(() => assert.deepEqual(values, []))),
+  ),
 );

@@ -8,6 +8,7 @@ import { Pressable, StatusBar, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { isChorus, mobileProduct } from "../../lib/mobileBranding";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -18,6 +19,7 @@ import { releaseLaunchSplashForWelcome } from "../../lib/launch-splash";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { environmentCatalog } from "../../connection/catalog";
+import { openCollaborationHome } from "../collaboration/collaborationHost";
 import { accountSheetPresentedAtom, openAccount } from "../layout/account-presentation";
 
 // Backgrounds match the native splash and the edges of the welcome artwork.
@@ -43,7 +45,7 @@ export function WelcomeRouteScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
   const insets = useSafeAreaInsets();
   const signIn = gt`Sign in to ${{ product: "T3 Connect" }}`;
-  const pair = gt`Connect locally instead`;
+  const pair = isChorus ? gt`Advanced` : gt`Connect locally instead`;
   const focused = useIsFocused();
   const accountPresented = useAtomValue(accountSheetPresentedAtom);
   const colors = palettes[useControlTheme().colorScheme];
@@ -67,6 +69,11 @@ export function WelcomeRouteScreen() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Clerk and pairing finish outside this screen. Leave any link or subsequent setup sheet in control.
   useEffect(() => {
     if (accountPresented) return;
+    // AccountView already pops SettingsAuth on sign-in. Replacing it too would pop the chats.
+    if (isChorus && (isSignedIn || paired)) {
+      if (focused) openCollaborationHome(navigation, Boolean(isSignedIn));
+      return;
+    }
     if (focused) {
       if (isSignedIn || paired) navigation.goBack();
       return;
@@ -117,13 +124,15 @@ export function WelcomeRouteScreen() {
             className="text-center font-t3-bold"
             style={{ fontSize: 32, lineHeight: 39, letterSpacing: -1.25, color: colors.foreground }}
           >
-            {gt`Welcome to ${{ product: "T3 Code" }}`}
+            {gt`Welcome to ${{ product: mobileProduct }}`}
           </Text>
           <Text
             className="mt-3 max-w-[246px] text-center"
             style={{ fontSize: 17, lineHeight: 24, color: colors.muted }}
           >
-            {gt`Sign in once to connect to all your computers.`}
+            {isChorus
+              ? gt`Sign in with the same account as on your computer to open your assistant and group chats.`
+              : gt`Sign in once to connect to all your computers.`}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -224,6 +233,7 @@ export function WelcomeAfterSignOut() {
     if (cover !== "ready" || accountPresented) return;
     whenRootNavigationReady(() =>
       resetRootStack(rootNavigationRef, (state) => {
+        if (isChorus) return { index: 0, routes: [{ name: "Welcome" }] };
         const home = state.routes.find((route) => route.name === "Home") ?? { name: "Home" };
         return { ...state, index: 1, routes: [home, { name: "Welcome" }] };
       }),

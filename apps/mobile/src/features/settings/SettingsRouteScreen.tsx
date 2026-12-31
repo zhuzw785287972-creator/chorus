@@ -1,3 +1,4 @@
+import { isChorus } from "../../lib/mobileBranding";
 import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
 import {
   NAVIGATION_TAB_ICONS,
@@ -16,8 +17,9 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
 import { useNavigationState } from "@react-navigation/native";
-import { use, type ComponentProps } from "react";
-import { Platform, View } from "react-native";
+import { SearchField } from "../../components/ui/SearchField";
+import { use, useRef, type ComponentProps, type ReactNode } from "react";
+import { Platform, View, type TextInputInstance } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,6 +27,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { useAppearancePreferences } from "./appearance/AppearancePreferencesProvider";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection, SettingsSidebarContext } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -67,17 +70,63 @@ function useSettingsListPlacement() {
   return { sidebar, selected };
 }
 
-function SettingsListContent() {
-  return hasCloudPublicConfig() ? <ConfiguredSettingsRouteScreen /> : <LocalSettingsRouteScreen />;
+type ConnectionRows = { children: (rows: readonly SettingsListRow[]) => ReactNode };
+
+function SettingsConnections({ children }: ConnectionRows) {
+  const gt = useGT();
+  const { savedConnectionsById } = useSavedRemoteConnections();
+  const count = Object.keys(savedConnectionsById).length;
+  const rows: readonly SettingsListRow[] = [
+    environmentsRow(gt`Environments`, count),
+    accessRow(gt`Sharing & access`, count),
+    {
+      id: "SettingsNotifications",
+      icon: "bell.badge",
+      label: gt`Notifications`,
+      target: "SettingsNotifications",
+    },
+  ];
+  return hasCloudPublicConfig() ? (
+    <ConfiguredSettingsConnections rows={rows}>{children}</ConfiguredSettingsConnections>
+  ) : (
+    children(rows)
+  );
 }
 
-export function SettingsListScreen(props: {
-  readonly sidebar: boolean;
-  readonly selected: string | null;
-}) {
+interface SettingsExtras {
+  readonly leading?: readonly SettingsListSection[];
+  readonly computer?: string;
+  readonly computerLabel?: string;
+  readonly connected?: boolean;
+  readonly onBack?: () => void;
+  readonly onSelect?: (page: SettingsPageTarget) => void;
+}
+function SettingsListContent(props: SettingsExtras) {
+  return (
+    <SettingsConnections>
+      {(connections) => <SettingsList {...props} connections={connections} />}
+    </SettingsConnections>
+  );
+}
+
+export function SettingsListScreen(
+  props: SettingsExtras & {
+    readonly sidebar: boolean;
+    readonly selected: string | null;
+  },
+) {
   const gt = useGT();
   const workspace = useWorkspaceTabControls();
   const settingsQuery = useWorkspaceTabsSelector((state) => state.tabs.settings.query);
+  const inputRef = useRef<TextInputInstance>(null);
+  const search = workspace
+    ? {
+        value: settingsQuery ?? "",
+        onChangeText: (query: string) =>
+          workspace.dispatch({ type: "query", tab: "settings", query }),
+        placeholder: gt`Search settings`,
+      }
+    : undefined;
   const environmentMenu = useSettingsEnvironmentMenu();
   return (
     <SettingsSidebarContext value={props.sidebar ? { selected: props.selected } : null}>
@@ -86,18 +135,22 @@ export function SettingsListScreen(props: {
           title={gt`Settings`}
           workspaceRoot={props.sidebar}
           menus={[environmentMenu]}
-          search={
-            workspace
-              ? {
-                  value: settingsQuery ?? "",
-                  onChangeText: (query) =>
-                    workspace.dispatch({ type: "query", tab: "settings", query }),
-                  placeholder: gt`Search settings`,
-                }
-              : undefined
-          }
+          onBack={props.onBack}
+          search={props.leading ? undefined : search}
         >
-          <SettingsListContent />
+          {props.leading && search ? (
+            <View className="flex-row items-center px-4 pt-1">
+              <SearchField
+                inputRef={inputRef}
+                {...search}
+                compact
+                autoFocus={false}
+                accessibilityLabel={search.placeholder}
+                clearAccessibilityLabel={gt`Clear search`}
+              />
+            </View>
+          ) : null}
+          <SettingsListContent {...props} />
         </SettingsScreen>
       </View>
     </SettingsSidebarContext>
@@ -106,57 +159,35 @@ export function SettingsListScreen(props: {
 
 type SettingsListRow = ComponentProps<typeof SettingsRow> & SettingsSearchRow;
 
-interface SettingsListSection {
+export interface SettingsListSection {
   readonly title?: string;
   readonly rows: readonly SettingsListRow[];
 }
 
-function ConfiguredSettingsRouteScreen() {
+function ConfiguredSettingsConnections({
+  children,
+  rows,
+}: ConnectionRows & { rows: readonly SettingsListRow[] }) {
   const gt = useGT();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
-  const { savedConnectionsById } = useSavedRemoteConnections();
   const accountLabel = !isLoaded
     ? gt`Checking`
     : !isSignedIn
       ? gt`Sign in`
       : (user?.primaryEmailAddress?.emailAddress ?? gt`Signed in`);
 
-  return (
-    <SettingsList
-      connections={[
-        {
-          id: "account",
-          icon: "person.crop.circle",
-          label: gt`T3 Account`,
-          value: accountLabel,
-          disabled: !isLoaded,
-          onPress: openAccount,
-        },
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
-        {
-          id: "SettingsNotifications",
-          icon: "bell.badge",
-          label: gt`Notifications`,
-          target: "SettingsNotifications",
-        },
-      ]}
-    />
-  );
-}
-
-function LocalSettingsRouteScreen() {
-  const gt = useGT();
-  const { savedConnectionsById } = useSavedRemoteConnections();
-  return (
-    <SettingsList
-      connections={[
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
-      ]}
-    />
-  );
+  return children([
+    {
+      id: "account",
+      icon: "person.crop.circle",
+      label: gt`T3 Account`,
+      value: accountLabel,
+      disabled: !isLoaded,
+      onPress: openAccount,
+    },
+    ...rows,
+  ]);
 }
 
 function environmentsRow(label: string, count: number): SettingsListRow {
@@ -180,7 +211,9 @@ function accessRow(label: string, environmentCount: number): SettingsListRow {
   };
 }
 
-function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
+function SettingsList(
+  props: SettingsExtras & { readonly connections: readonly SettingsListRow[] },
+) {
   const gt = useGT();
   const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
@@ -190,12 +223,55 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const insets = useSafeAreaInsets();
   // UIKit insets the scroll view by its column's safe area, which this context can report as 0.
   const bottomSafeArea = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
+  const navigationInset = props.leading && Platform.OS === "android" ? insets.bottom : 0;
   const workspace = useWorkspaceTabControls();
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
-  const indexSections = useSettingsIndexSections();
+  const indexSections = useSettingsIndexSections(query);
+  const { themeAppearance } = useAppearancePreferences();
+  const [collaboration, ...other] = props.leading ?? [];
+  const computer = props.connections.find((row) => row.id === "SettingsEnvironments");
   const sections = filterSettingsSections(
-    [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
+    collaboration
+      ? [
+          {
+            ...collaboration,
+            rows: [
+              ...collaboration.rows,
+              ...(computer
+                ? [
+                    {
+                      ...computer,
+                      label: gt`Computer connections`,
+                      value: props.onSelect ? "" : (props.computerLabel ?? props.computer ?? ""),
+                      detailMark: (
+                        <View
+                          className="size-[7px] -mr-1 rounded-full"
+                          style={{ backgroundColor: props.connected ? "#0a9876" : "#ca821d" }}
+                        />
+                      ),
+                      terms: [props.computer ?? ""],
+                    },
+                  ]
+                : []),
+            ],
+          },
+          ...indexSections.slice(0, 1),
+          {
+            title: gt`Account & computers`,
+            rows: props.connections
+              .filter((row) => row !== computer)
+              .map((row) => (row.id === "account" ? { ...row, label: gt`Account` } : row)),
+          },
+          ...indexSections.slice(1),
+          ...other,
+          { rows: overflowRows },
+        ]
+      : [
+          { rows: overflowRows },
+          { title: gt`Connections`, rows: props.connections },
+          ...indexSections,
+        ],
     query,
     m,
   );
@@ -207,21 +283,41 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className={`flex-1 ${listSurface}`}
-        contentContainerClassName="gap-4 px-5 pt-4"
+        style={{ marginBottom: navigationInset }}
+        contentContainerClassName={props.leading ? "gap-5 px-5 pt-3" : "gap-4 px-5 pt-4"}
         contentContainerStyle={{
           // The workspace's clearance keeps the last row above its search field and keyboard.
           paddingBottom:
             Platform.OS === "ios"
               ? Math.max(Math.max(bottomSafeArea, 18) + 18, workspace?.bottomClearance ?? 0) -
                 bottomSafeArea
-              : Math.max(Math.max(insets.bottom, 18) + 18, workspace?.bottomClearance ?? 0),
+              : Math.max(Math.max(insets.bottom, 18) + 18, workspace?.bottomClearance ?? 0) -
+                navigationInset,
         }}
       >
         {sections.length ? (
           sections.map((section, index) => (
-            <SettingsSection key={section.title ?? `untitled-${index}`} title={section.title}>
+            <SettingsSection
+              separated={isChorus}
+              key={section.title ?? `untitled-${index}`}
+              title={section.title}
+            >
               {section.rows.map(({ id, ...row }) => (
-                <SettingsRow key={id} {...row} />
+                <SettingsRow
+                  key={id}
+                  {...row}
+                  onSelect={props.onSelect}
+                  {...(collaboration &&
+                    !props.onSelect &&
+                    id === "SettingsAppearance" && {
+                      value: m(
+                        themeAppearance === "dark"
+                          ? msg({ context: "dark appearance" })`Dark`
+                          : msg({ context: "light appearance" })`Light`,
+                      ),
+                      valuePosition: "trailing" as const,
+                    })}
+                />
               ))}
             </SettingsSection>
           ))
@@ -237,7 +333,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   );
 }
 
-function useSettingsIndexSections(): SettingsListSection[] {
+function useSettingsIndexSections(query: string): SettingsListSection[] {
   const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const noServerTargets = selectedTargets.length === 0;
@@ -264,9 +360,20 @@ function useSettingsIndexSections(): SettingsListSection[] {
   ): SettingsListRow => ({ id: target, icon, label, target, ...extra });
   const serverPage = (target: SettingsPageTarget, icon: SettingsListRow["icon"], label: string) =>
     page(target, icon, label, { disabled: noServerTargets });
+  const promptSuggestions: SettingsListRow = {
+    ...serverPage("SettingsThreads", "text.bubble", gt`Suggest next prompt`),
+    id: "promptSuggestions",
+    terms: [
+      msg({ context: "settings search keyword" })`suggest next prompt`,
+      msg({ context: "settings search keyword" })`tab complete`,
+      msg({ context: "settings search keyword" })`autocomplete`,
+    ],
+  };
   // The same pages and groups as Settings on web, minus what mobile has no setting for.
   return [
+    ...(query.trim() && selectedProjectKey === null ? [{ rows: [promptSuggestions] }] : []),
     {
+      ...(isChorus && { title: gt`Daily preferences` }),
       rows: [
         page("SettingsOrganization", "gearshape", gt`General`),
         page("SettingsAppearance", "paintbrush", gt`Appearance`),
@@ -317,7 +424,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
         },
         page("SettingsLabs", "flask", gt`Labs`),
         page("SettingsAbout", "info.circle", gt`About`),
-        page("SettingsArchive", "archivebox", gt`Archive`),
+        page("SettingsArchive", "archivebox", gt`Archived threads`),
       ],
     },
   ];

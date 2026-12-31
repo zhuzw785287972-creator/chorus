@@ -42,7 +42,13 @@ import { createModelSelection, pickModelSelection } from "@t3tools/shared/model"
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import { HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import {
+  APP_BASE_NAME,
+  HOSTED_APP_CHANNEL,
+  HOSTED_APP_CHANNEL_LABEL,
+  isChorus,
+} from "../../branding";
+import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
@@ -180,6 +186,7 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
   "double-click": msg("Double press"),
 };
 
+const showHostRequests = isElectron && hasCloudPublicConfig();
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 function AboutVersionSection() {
   const setting = useSearchableSetting();
@@ -530,7 +537,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded
       ? [gt`Only when a thread needs you`]
       : []),
-    ...(isElectron && !settings.hostRequestNotificationsEnabled
+    ...(showHostRequests && !settings.hostRequestNotificationsEnabled
       ? [gt`T3 Connect join requests`]
       : []),
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
@@ -735,7 +742,12 @@ export function useSettingsRestore(onRestored?: () => void) {
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
-      hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
+      ...(showHostRequests
+        ? {
+            hostRequestNotificationsEnabled:
+              DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
+          }
+        : {}),
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
@@ -922,7 +934,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
-        {isElectron ? (
+        {showHostRequests ? (
           <SettingsRow
             {...setting("host-request-notifications")}
             description={
@@ -1324,9 +1336,11 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
-        <TelemetrySettings />
-      </SettingsSection>
+      {isChorus && isElectron ? null : (
+        <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
+          <TelemetrySettings />
+        </SettingsSection>
+      )}
     </SettingsPageContainer>
   );
 }
@@ -2800,7 +2814,7 @@ export function AboutSettingsPanel() {
   const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
-      <SettingsSection id="about" title={gt`App`}>
+      <SettingsSection id="about" title={isChorus ? APP_BASE_NAME : gt`App`}>
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}
@@ -2820,19 +2834,17 @@ export function AboutSettingsPanel() {
             }
           />
         ) : null}
-        {isElectron || HOSTED_APP_CHANNEL ? (
+        {!isChorus && (isElectron || HOSTED_APP_CHANNEL) ? (
           <AboutVersionSection />
         ) : (
-          <>
-            <SettingsRow
-              id={setting("app-version").id}
-              title={<AboutVersionTitle />}
-              description={gt`Current version of the application.`}
-            />
-          </>
+          <SettingsRow
+            id={setting("app-version").id}
+            title={<AboutVersionTitle />}
+            description={gt`Current version of the application.`}
+          />
         )}
-        <MobileAppSettingsRow />
-        {primaryEnvironmentId === null ? null : (
+        {isChorus ? null : <MobileAppSettingsRow />}
+        {isChorus || primaryEnvironmentId === null ? null : (
           <SettingsRow
             {...setting("welcome-page")}
             description={gt`See your agents, import projects, and set up your phone.`}
@@ -2851,23 +2863,25 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt`Legal`}>
-        <SettingsRow
-          {...setting("privacy-policy")}
-          description={
-            telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
-              : gt`How we handle your data. ${{ telemetryOff }}`
-          }
-          control={
-            <Button
-              render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
-              size="sm"
-              variant="outline"
-            >
-              <T>View policy</T>
-            </Button>
-          }
-        />
+        {isChorus ? null : (
+          <SettingsRow
+            {...setting("privacy-policy")}
+            description={
+              telemetryOff === undefined
+                ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
+                : gt`How we handle your data. ${{ telemetryOff }}`
+            }
+            control={
+              <Button
+                render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
+                size="sm"
+                variant="outline"
+              >
+                <T>View policy</T>
+              </Button>
+            }
+          />
+        )}
         <SettingsRow
           {...setting("open-source-licenses")}
           description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}

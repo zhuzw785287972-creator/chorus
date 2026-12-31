@@ -10,6 +10,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import {
   applyCollaborationUpdate,
+  type CollaborationDraft,
   type CollaborationState,
 } from "@t3tools/contracts/collaboration";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -1817,6 +1818,36 @@ export function createServerEnvironmentAtoms<R, E>(
     collaborationSearch: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:collaboration:search",
       tag: WS_METHODS.collaborationSearch,
+    }),
+    collaborationDrafts: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:collaboration:drafts",
+      tag: WS_METHODS.collaborationDrafts,
+      transform: (stream) =>
+        stream.pipe(
+          Stream.mapAccum(
+            (): ReadonlyMap<string, CollaborationDraft> => new Map(),
+            (previous, update) => {
+              if (!("room" in update)) {
+                const rows = new Map(update.map((r) => [r.room, r]));
+                return [rows, [rows]] as const;
+              }
+              if ((previous.get(update.room)?.revision ?? 0) >= update.revision)
+                return [previous, []] as const;
+              const rows = new Map(previous).set(update.room, update);
+              return [rows, [rows]] as const;
+            },
+          ),
+        ),
+    }),
+    collaborationSaveDraft: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:collaboration:save-draft",
+      tag: WS_METHODS.collaborationSaveDraft,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    collaborationLiveReply: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:collaboration:reply",
+      tag: WS_METHODS.collaborationLiveReply,
     }),
     collaborationLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:collaboration:live",

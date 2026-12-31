@@ -1,3 +1,4 @@
+import { useNavigation, useRoute } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
 import { saveMobilePreferences, usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -19,12 +20,22 @@ import { ToolCallsAppearanceSection } from "./appearance/sections/ToolCallsAppea
 
 export function SettingsAppearanceRouteScreen() {
   const gt = useGT();
+  const navigation = useNavigation();
+  const inChat = useRoute().name === "Collaboration";
   const insets = useSafeAreaInsets();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
 
   return (
-    <SettingsScreen title={gt`Appearance`}>
+    <SettingsScreen
+      title={gt`Appearance`}
+      workspaceRoot={inChat}
+      actions={
+        inChat
+          ? [{ icon: "xmark", accessibilityLabel: gt`Close`, onPress: () => navigation.goBack() }]
+          : undefined
+      }
+    >
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}

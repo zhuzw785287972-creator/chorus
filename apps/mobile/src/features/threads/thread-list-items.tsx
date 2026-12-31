@@ -322,7 +322,7 @@ export function threadRowStatusLabel(
 }
 
 export type ThreadRowStatusValue =
-  | { readonly kind: "woke"; readonly onDismiss: () => void }
+  | { readonly kind: "woke"; readonly onDismiss: (() => void) | undefined }
   | {
       readonly kind: "run";
       readonly label: StatusLabel;
@@ -343,8 +343,9 @@ export function ThreadRowStatus(props: {
     return (
       <Pressable
         className="-m-2.5 flex-row items-center gap-1 p-2.5"
-        accessibilityRole="button"
-        accessibilityLabel={gt`Dismiss Woke notification`}
+        disabled={!value.onDismiss}
+        accessibilityRole={value.onDismiss ? "button" : "text"}
+        accessibilityLabel={value.onDismiss ? gt`Dismiss Woke notification` : undefined}
         onPress={value.onDismiss}
         onLongPress={() => undefined}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -2433,7 +2434,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     <ThreadRowStatus
       environmentId={thread.environmentId}
       selected={selected}
-      value={{ kind: "woke", onDismiss: handleAcknowledgeWoke }}
+      value={{ kind: "woke", onDismiss: props.preview ? undefined : handleAcknowledgeWoke }}
     />
   ) : statusEntry ? (
     <ThreadRowStatus
@@ -3026,42 +3027,18 @@ function ThreadWorktreeSymbol(props: {
   );
 }
 
-/** Null when the thread has nothing to show for the item. */
-export function threadRowItemNode(
+/** The chat drawer and the native thread list use the same label and icon forms. */
+export function threadRowContextNode(
   token: SidebarRowToken,
-  content: ThreadRowItemContent,
+  content: Pick<
+    ThreadRowItemContent,
+    "environmentMachine" | "environmentLabel" | "isWorktree" | "branch"
+  >,
+  metrics: Pick<ThreadRowMetrics, "machineIconSize">,
+  tone: Pick<ThreadRowItemContent["tone"], "text" | "icon">,
   m: M = mSource,
 ): ReactNode {
-  const { metrics, tone, project, pr, agents } = content;
   switch (token.id) {
-    case "title":
-      return (
-        <Text
-          className={content.titleClassName}
-          numberOfLines={token.form === "truncate" ? 1 : 2}
-          onTextLayout={metrics.onTitleTextLayout}
-        >
-          {content.title}
-        </Text>
-      );
-    case "projectIcon":
-      return project ? (
-        <ProjectFavicon
-          environmentId={content.environmentId}
-          faviconPath={project.faviconPath}
-          projectIcon={project.projectIcon}
-          size={metrics.projectIconSize}
-          projectTitle={project.title}
-          workspaceRoot={project.workspaceRoot}
-          fallbackProjects={content.projectIconFallbacks ?? []}
-        />
-      ) : null;
-    case "projectName":
-      return content.projectDisplayName ? (
-        <Text className={cn("text-xs", tone.text)} numberOfLines={1}>
-          {content.projectDisplayName}
-        </Text>
-      ) : null;
     case "environment":
       return content.environmentLabel ? (
         <View className="min-w-0 flex-row items-center gap-1">
@@ -3105,6 +3082,50 @@ export function threadRowItemNode(
         </View>
       ) : null;
     }
+    default:
+      return null;
+  }
+}
+
+/** Null when the thread has nothing to show for the item. */
+export function threadRowItemNode(
+  token: SidebarRowToken,
+  content: ThreadRowItemContent,
+  m: M = mSource,
+): ReactNode {
+  const { metrics, tone, project, pr, agents } = content;
+  switch (token.id) {
+    case "title":
+      return (
+        <Text
+          className={content.titleClassName}
+          numberOfLines={token.form === "truncate" ? 1 : 2}
+          onTextLayout={metrics.onTitleTextLayout}
+        >
+          {content.title}
+        </Text>
+      );
+    case "projectIcon":
+      return project ? (
+        <ProjectFavicon
+          environmentId={content.environmentId}
+          faviconPath={project.faviconPath}
+          projectIcon={project.projectIcon}
+          size={metrics.projectIconSize}
+          projectTitle={project.title}
+          workspaceRoot={project.workspaceRoot}
+          fallbackProjects={content.projectIconFallbacks ?? []}
+        />
+      ) : null;
+    case "projectName":
+      return content.projectDisplayName ? (
+        <Text className={cn("text-xs", tone.text)} numberOfLines={1}>
+          {content.projectDisplayName}
+        </Text>
+      ) : null;
+    case "environment":
+    case "branch":
+      return threadRowContextNode(token, content, metrics, tone, m);
     case "issues": {
       if (!content.issues?.[0]) return null;
       const badge = (

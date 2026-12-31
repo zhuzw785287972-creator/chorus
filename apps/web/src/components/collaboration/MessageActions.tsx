@@ -1,3 +1,4 @@
+import { displayBody } from "@t3tools/client-runtime/collaboration-chat";
 import { useGT } from "gt-react";
 import type { CollaborationState } from "@t3tools/contracts/collaboration";
 import { Ellipsis, GitFork, History, Pencil, Send } from "lucide-react";
@@ -10,14 +11,7 @@ import { Modal } from "./Directory";
 import { useCompany } from "./Workspace";
 
 type Line = CollaborationState["messages"][number];
-export function displayBody(m: Line) {
-  const latest = m.edits?.at(-1);
-  if (!latest) return m.body;
-  const original = m.originalText;
-  return (
-    (original && m.body.endsWith(original) ? m.body.slice(0, -original.length) : "") + latest.text
-  );
-}
+export { displayBody };
 
 export function MessageActions({ line: m, queued }: { line: Line; queued: boolean }) {
   const gt = useGT();

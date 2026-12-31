@@ -1,4 +1,4 @@
-import { hydratePartialDiff } from "@pierre/diffs";
+import { hydratePartialDiff, parseDiffFromFile } from "@pierre/diffs";
 import { describe, expect, it } from "vite-plus/test";
 import type { MessageResolver } from "../i18n/messages";
 import { resolveDiffReviewPosition } from "../reviewCommentContext";
@@ -7,11 +7,23 @@ import {
   buildFileDiffEntries,
   buildFileDiffIdentityKey,
   getDiffLineStat,
+  hideWhitespaceChanges,
   getRenderablePatch,
   getRenderablePatchSections,
   resolveFileDiffPath,
   resolveFileDiffPreviousPath,
 } from "./diffRendering";
+
+it("filters the displayed delivery without removing edits from the original file", () => {
+  const source = parseDiffFromFile(
+    { name: "app.ts", contents: "foo();\nold();\n" },
+    { name: "app.ts", contents: "  foo();\nnext();\n" },
+  );
+  const shown = hideWhitespaceChanges(source);
+  expect(getDiffLineStat([shown])).toEqual({ additions: 1, deletions: 1 });
+  expect(getDiffLineStat([source])).toEqual({ additions: 2, deletions: 2 });
+  expect(shown.additionLines).toEqual(source.additionLines);
+});
 
 describe("getRenderablePatch", () => {
   it("hides indentation changes around inserted JSX without moving review lines", () => {

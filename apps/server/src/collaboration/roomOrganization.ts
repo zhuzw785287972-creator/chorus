@@ -18,9 +18,42 @@ type Row = Omit<Room, Flag | "model" | "approvals"> &
 const decodeApprovals = Schema.decodeEffect(Schema.fromJsonString(PendingApprovals));
 const fail = (message: string) => new CollaborationError({ message });
 
+// 在会话操作的同一事务内按外键顺序删除。关联会话保留自己的消息，原生线程和工作树不归回收站管理。
+const purgeRooms = Effect.fn("RoomOrganization.purge")(function* (
+  sql: SqlClient.SqlClient,
+  rooms: string[],
+) {
+  const ids = sql.in(rooms);
+  const messages = sql`(SELECT seq FROM collaboration_messages WHERE room IN ${ids})`;
+  const plans = sql`(SELECT seq FROM collaboration_plans WHERE room IN ${ids})`;
+  const runs = sql`(SELECT id FROM collaboration_executions WHERE room IN ${ids})`;
+  yield* sql`UPDATE collaboration_rooms SET origin=NULL WHERE origin IN ${ids}`;
+  yield* sql`UPDATE collaboration_rooms SET message_version=message_version+1 WHERE id IN
+    (SELECT room FROM collaboration_messages WHERE direct_room IN ${ids})`;
+  yield* sql`UPDATE collaboration_messages SET direct_room=NULL,direct_owner=NULL WHERE direct_room IN ${ids}`;
+  yield* sql`DELETE FROM collaboration_project_relays WHERE seq IN ${messages} OR target IN ${messages}`;
+  yield* sql`DELETE FROM collaboration_delivery_receipts WHERE plan IN ${plans}`;
+  yield* sql`DELETE FROM collaboration_delivery_baselines WHERE plan IN ${plans}`;
+  yield* sql`DELETE FROM collaboration_dispatches WHERE parent IN ${runs}`;
+  yield* sql`DELETE FROM collaboration_updates WHERE execution IN ${runs}`;
+  yield* sql`DELETE FROM collaboration_wakes WHERE room IN ${ids}`;
+  yield* sql`DELETE FROM collaboration_executions WHERE room IN ${ids}`;
+  yield* sql`DELETE FROM collaboration_lists WHERE room IN ${ids}`;
+  yield* sql`DELETE FROM collaboration_plans WHERE room IN ${ids}`;
+  yield* sql`DELETE FROM collaboration_messages WHERE room IN ${ids}`;
+  yield* sql`DELETE FROM collaboration_scopes WHERE room IN ${ids}`;
+  yield* sql`DELETE FROM collaboration_members WHERE room IN ${ids}`;
+  yield* sql`DELETE FROM collaboration_threads WHERE room IN ${ids}`;
+  yield* sql`DELETE FROM collaboration_drafts WHERE room IN ${ids}`;
+  const removed =
+    yield* sql`DELETE FROM collaboration_rooms WHERE id IN ${ids} AND deleted=1 RETURNING id`;
+  if (removed.length !== rooms.length) return yield* fail("回收站已变化，请重新选择会话。");
+});
+
 // 列表已关联最后一条消息，项目移除则单独检查消息，两处共用其余空会话条件。
 export const emptyRoomState = (sql: SqlClient.SqlClient) =>
   sql`r.custom_title=0 AND r.workspace_version=0 AND r.model IS NULL
+    AND NOT EXISTS (SELECT 1 FROM collaboration_drafts d WHERE d.room=r.id AND d.body IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM collaboration_threads t WHERE t.room=r.id)
     AND NOT EXISTS (SELECT 1 FROM collaboration_members b WHERE b.room=r.id AND b.person<>r.manager)
     AND NOT EXISTS (SELECT 1 FROM collaboration_executions x WHERE x.room=r.id)
@@ -46,10 +79,22 @@ export const makeRoomOrganization = Effect.fn("RoomOrganization.make")(function*
           SELECT origin,NULL,NULL,NULL FROM pending WHERE mirror IS NOT NULL
         ) GROUP BY room
       )
-      SELECT r.id,r.project_id AS "projectId",r.is_global AS "global",r.title,r.model,r.manager,
+      SELECT r.id,r.rowid AS "creationOrder",r.project_id AS "projectId",r.is_global AS "global",r.title,r.model,r.manager,
         r.worktree_path AS "worktreePath",r.branch,r.workspace_version AS "workspaceVersion",
         r.message_version AS "messageVersion",r.pinned,r.archived,r.deleted,r.room_group AS "group",r.snoozed_until AS "snoozedUntil",
         g.id AS origin,m.at AS "lastAt",coalesce(m.seq,0) AS "lastSeq",coalesce(c.n,0) AS pending,c.summaries,
+        CASE
+          WHEN m.author='user' OR m.copied_from IS NOT NULL OR m.canceled OR sent.kind IN ('reply','error') THEN NULL
+          WHEN received.kind='error' THEN 'error'
+          WHEN received.kind IS NOT NULL AND received.kind<>'reply' THEN NULL
+          WHEN c.n>0 AND EXISTS (SELECT 1 FROM pending WHERE seq=m.seq OR mirror=m.seq) THEN 'approval'
+          WHEN received.kind='reply' THEN 'reply'
+          WHEN m.author='system' THEN CASE WHEN EXISTS (
+            SELECT 1 FROM collaboration_wakes w WHERE w.room=r.id AND w.failure=m.body AND w.source<m.seq
+          ) THEN 'error' END
+          WHEN EXISTS (SELECT 1 FROM collaboration_executions x
+            WHERE x.room=r.id AND x.result=m.seq AND x.state='ended' AND x.parent IS NULL) THEN 'reply'
+        END AS "lastAlert",
         (r.read_seq<0 OR (m.seq>r.read_seq AND m.author<>'user')) AS unread,
         (r.done_seq=coalesce(m.seq,0)) AS done,
         (m.seq IS NULL AND ${emptyRoomState(sql)}) AS empty
@@ -58,6 +103,8 @@ export const makeRoomOrganization = Effect.fn("RoomOrganization.make")(function*
       LEFT JOIN collaboration_rooms g ON g.id=r.origin AND g.deleted=0
       LEFT JOIN counts c ON c.room=r.id
       LEFT JOIN collaboration_messages m ON m.seq=(SELECT max(seq) FROM collaboration_messages WHERE room=r.id)
+      LEFT JOIN collaboration_project_relays received ON received.seq=m.seq
+      LEFT JOIN collaboration_project_relays sent ON sent.target=m.seq
       ${ids ? sql`WHERE r.id IN ${sql.in(ids)}` : sql``}
       ORDER BY r.pinned DESC,"lastSeq" DESC,r.rowid DESC`;
     return yield* Effect.forEach(rows, ({ summaries, ...r }) =>
@@ -103,8 +150,15 @@ export const makeRoomOrganization = Effect.fn("RoomOrganization.make")(function*
     if (!ids.length) return yield* fail("请选择会话。");
     const { action, through } = input;
     const value = input.value?.trim();
-    if (action === "delete" || action === "archive") {
+    if (action === "delete" || action === "archive" || action === "purge") {
       const rows = yield* list(ids);
+      if (action === "purge") {
+        if (rows.length !== ids.length || rows.some((r) => !r.deleted))
+          return yield* fail("只能永久删除仍在回收站的会话。");
+        const pending = yield* sql`SELECT 1 FROM collaboration_plans WHERE room IN ${sql.in(ids)}
+          AND approval IS NULL AND revoked IS NULL AND replaced_by IS NULL LIMIT 1`;
+        if (pending.length) return yield* fail("有待确认的方案，请先恢复会话处理。");
+      }
       if (
         input.emptyOnly &&
         rows.some(
@@ -125,7 +179,11 @@ export const makeRoomOrganization = Effect.fn("RoomOrganization.make")(function*
       const linked = yield* sql<{ id: string }>`SELECT id FROM collaboration_rooms
         WHERE origin IN ${sql.in(ids)} AND deleted=0`;
       const affected = [...ids, ...linked.map((r) => r.id)];
+      if (action === "purge") {
+        for (const r of rows) if (r.origin) affected.push(r.origin);
+      }
       yield* ensureIdle(affected, busy);
+      if (action === "purge") return yield* purgeRooms(sql, ids);
     }
     const last = sql`coalesce((SELECT max(seq) FROM collaboration_messages WHERE room=collaboration_rooms.id),0)`;
     let change;

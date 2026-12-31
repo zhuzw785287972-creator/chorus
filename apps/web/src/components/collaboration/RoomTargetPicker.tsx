@@ -1,6 +1,6 @@
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import { projectTargets } from "@t3tools/client-runtime/collaboration-chat";
 import { useGT } from "gt-react";
-import { Check, ChevronDown, FolderPlus, Link2, Plus, Unlink } from "lucide-react";
+import { Check, ChevronDown, Folder, FolderPlus, Link2, Plus, Unlink } from "lucide-react";
 import { useState } from "react";
 import { ComposerControl } from "../chat/ComposerControl";
 import { Button } from "../ui/button";
@@ -8,39 +8,13 @@ import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Modal } from "./Directory";
 import { ProjectLabel } from "./Workspace";
-import type { Room } from "./roomSections";
+
+export { projectTargets };
 
 export type TargetChoice =
   | { kind: "auto" }
   | { kind: "use" | "link" | "unlink"; id: string }
   | { kind: "create"; projectId: string };
-
-export function projectTargets(
-  projects: readonly EnvironmentProject[],
-  rooms: readonly Room[],
-  origin: string,
-  manager: string,
-  selected: string | undefined,
-) {
-  const available = projects.filter((p) => !p.archivedAt && !p.isScratch);
-  const byId = new Map<string, EnvironmentProject>(projects.map((p) => [p.id, p]));
-  const linked: { room: Room; project: EnvironmentProject }[] = [];
-  const choices = new Map<string, Room[]>();
-  for (const r of rooms) {
-    const p = byId.get(r.projectId);
-    if (!p || p.isScratch || r.global || r.deleted || r.manager !== manager) continue;
-    if (origin && r.origin === origin) linked.push({ room: r, project: p });
-    else if (!r.origin && !r.archived && !p.archivedAt) {
-      const list = choices.get(p.id);
-      if (list) list.push(r);
-      else choices.set(p.id, [r]);
-    }
-  }
-  const target = linked.find(
-    ({ room, project }) => room.id === selected && !room.archived && !project.archivedAt,
-  );
-  return { available, linked, choices, target };
-}
 
 export function RoomTargetPicker({
   catalog,
@@ -82,7 +56,7 @@ export function RoomTargetPicker({
           setVisible(true);
         }}
       >
-        <Link2 />
+        <Folder />
         <span className="truncate" dir="auto">
           {target
             ? target.project.title + " / " + target.room.title
@@ -90,7 +64,7 @@ export function RoomTargetPicker({
               ? gt`重新选择项目`
               : linked.length
                 ? gt`自动识别项目 · 已关联 ${{ count: linked.length }}`
-                : gt`关联项目`}
+                : gt`自动识别项目`}
         </span>
         <ChevronDown />
       </ComposerControl>

@@ -6,7 +6,6 @@ import {
   connectionDiagnosisText,
   connectionRoutes,
   hasRelayRoute,
-  presentConnectionDiagnosis,
   type EnvironmentPresentation,
 } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -19,6 +18,8 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { environmentCatalog } from "../../connection/catalog";
 import { cn } from "../../lib/cn";
+import { mobileProduct } from "../../lib/mobileBranding";
+import { mobileDiagnosis } from "./mobileDiagnosis";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 
 const HOP_MARK = { ok: "✓", failed: "✕", unchecked: "–" } as const;
@@ -38,7 +39,7 @@ export function useConnectionDiagnosis(
   if (phase === "connected" || phase === "unsupported") return { diagnosis: null, state };
   const relayOnly =
     connectionRoutes(presentation.entry).length === 1 && hasRelayRoute(presentation.entry);
-  const diagnosis = presentConnectionDiagnosis(
+  const diagnosis = mobileDiagnosis(
     {
       hostLabel: presentation.entry.target.label,
       state,
@@ -46,6 +47,7 @@ export function useConnectionDiagnosis(
       clientVersion: Constants.expoConfig?.version,
       serverVersion: presentation.serverConfig?.environment.serverVersion,
     },
+    mobileProduct,
     messages,
   );
   return { diagnosis, state };
@@ -94,7 +96,11 @@ export function ConnectionDiagnosisDetails(props: {
         label={gt`Copy diagnostics`}
         icon="doc.on.doc"
         onPress={() => {
-          copyTextWithHaptic(connectionDiagnosisText(props.hostLabel, diagnosis), {
+          const report = connectionDiagnosisText(props.hostLabel, diagnosis).replace(
+            /^T3 Code /u,
+            mobileProduct + " ",
+          );
+          copyTextWithHaptic(report, {
             target: "connection-diagnostics",
           });
         }}

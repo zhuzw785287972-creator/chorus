@@ -5,7 +5,22 @@ import { expect, it } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { expandCollapsedComposerCursor } from "../../composer-logic";
 import type { ComposerCommandItem } from "../chat/ComposerCommandMenu";
-import { roomRecipients, roomReplacement, roomTrigger, useRoomComposer } from "./roomComposer";
+import {
+  roomFollowUp,
+  roomRecipients,
+  roomReplacement,
+  roomTrigger,
+  useRoomComposer,
+} from "./roomComposer";
+
+it("respects the follow-up preference and never restarts or steers a queue-only agent", () => {
+  expect(roomFollowUp("queue", false)).toBe("queue");
+  expect(roomFollowUp("queue", false, false)).toBe("steer");
+  expect(roomFollowUp("steer", false, undefined, true)).toBe("queue");
+  expect(roomFollowUp("queue", false, undefined, true)).toBe("steer");
+  expect(roomFollowUp("steer", true)).toBe("queue");
+  expect(roomFollowUp("queue", true, true, true)).toBe("queue");
+});
 
 const members = [
   { id: "b", name: "研发 2" },

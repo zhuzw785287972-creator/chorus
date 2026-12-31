@@ -1,3 +1,4 @@
+import { isChorus } from "../../lib/mobileBranding";
 import { useGT } from "gt-react-native";
 import { useEffect } from "react";
 import { AccessibilityInfo, Platform, Pressable, View } from "react-native";
@@ -76,7 +77,10 @@ export function Notice(props: {
           accessibilityLabel={props.dismissLabel ?? gt`Dismiss message`}
           onPress={props.onDismiss}
           hitSlop={10}
-          className="min-h-6 min-w-6 items-center justify-center active:opacity-60"
+          className={cn(
+            "items-center justify-center active:opacity-60",
+            isChorus ? "size-[48px] -my-[10px] -mr-[10px]" : "min-h-6 min-w-6",
+          )}
         >
           <SymbolView name="xmark" size={14} tintColorClassName={tone.icon} />
         </Pressable>

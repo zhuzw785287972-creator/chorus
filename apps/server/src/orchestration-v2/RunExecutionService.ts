@@ -1,3 +1,4 @@
+import { previewReply } from "../collaboration/liveReplies.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -2417,6 +2418,10 @@ export const layer: Layer.Layer<
             if (hold) return yield* scheduleIdleFlush;
           }
           let storedEventCount = 0;
+          if (responseStreamingMode !== "turn" && event.type === "turn_item.updated") {
+            const preview = previewReply(input.message.messageId, event.turnItem);
+            if (preview) yield* preview;
+          }
           const deliveredEvent = assistantStreaming.filter(event, now);
           const startedRootTurn =
             event.type === "provider_turn.updated" &&

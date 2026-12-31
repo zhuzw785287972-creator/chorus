@@ -1,3 +1,10 @@
+import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
+import { useAtomValue } from "@effect/atom-react";
+import { useRoomSpeech } from "../components/collaboration/RoomSpeech";
+import { HiddenThreadContext } from "../components/chat/backgroundThread";
+import { ReadAloudButton } from "../components/chat/ReadAloudButton";
+import { ComposerBanner } from "../components/chat/ComposerBanner";
+import { ReadAloudBar } from "../components/chat/ReadAloudBar";
 import { MessageActions, displayBody } from "../components/collaboration/MessageActions";
 import { ActivityLog, WorkActions, UpdateStatus } from "../components/collaboration/Activity";
 import {
@@ -5,23 +12,45 @@ import {
   ProgressButton,
   linkedProgress,
 } from "../components/collaboration/ProjectProgress";
-import { FollowUp, Proposal } from "../components/collaboration/Proposals";
+import {
+  DeliveryLink,
+  FollowUp,
+  Proposal,
+  ProposalPanel,
+} from "../components/collaboration/Proposals";
 import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { registerCommands, type CommandHandlers } from "../shortcuts/dispatcher";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import ChatView from "../components/ChatView";
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
+import { useEnvironmentScope } from "../state/session";
+import { useThreadShell } from "../state/entities";
+import { FileLinkOpenerContext } from "../components/files/fileLinkOpener";
+import {
+  openFileLinkFromChat,
+  useFilePreviewDialogOpen,
+} from "../components/files/FilePreviewDialog";
 import { PanelLayoutControls } from "../components/chat/PanelLayoutControls";
 import { shortcutLabelForCommand } from "../keybindings";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { isRightPanelShortcutBlockedByContextMenu } from "../shortcuts/rightPanelShortcuts";
 import { isImageAttachment } from "../types";
+import chorusIcon from "../../../../assets/chorus/icon.png";
+import { RoomOptions } from "../components/collaboration/RoomListActions";
 import { useWorkSessions, WorkSessions } from "../components/collaboration/WorkSessions";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { useEnvironmentQuery } from "../state/query";
+import { serverEnvironment } from "../state/server";
+import {
+  usePromptSuggestion,
+  promptSuggestionToAccept,
+} from "../components/chat/usePromptSuggestion";
+import { PromptSuggestionHint } from "../components/chat/PromptSuggestionHint";
 import type { MessageAttachment } from "@t3tools/contracts/collaboration";
 import {
-  briefFileError,
+  roomFilePicker,
   validateBriefAttachments,
   withMessageAttachments,
 } from "../components/collaboration/messageAttachments";
@@ -36,7 +65,6 @@ import { splitTransferredFiles } from "../components/chat/workspaceFileDrop";
 import {
   classifyComposerAttachmentFile,
   composerImageDedupKey,
-  normalizeComposerImageFileMimeType,
   clipboardHtmlImageContent,
   clipboardImageNotReady,
   shouldHandleComposerAttachmentPaste,
@@ -46,6 +74,7 @@ import { GuestMessageAttachments } from "../components/chat/GuestMessageAttachme
 import { useAssetUrls } from "../assets/assetUrls";
 import {
   useCompany,
+  useMarkRoomRead,
   useGroupMemory,
   useGroupKeybindings,
   ProjectLabel,
@@ -59,29 +88,39 @@ import {
 } from "../components/collaboration/RoomTargetPicker";
 import { RoomUsage } from "../components/collaboration/RoomUsage";
 import { RoomCheckout } from "../components/collaboration/RoomCheckout";
+import { shouldShowComposerContextStrip } from "../components/BranchToolbar.logic";
 import type { BranchToolbarBranchSelectorHandle } from "../components/BranchToolbarBranchSelector";
 import { useSidebar, useSidebarVisibility } from "../components/ui/sidebar";
+import { parseDeliveryRows, resultSummary } from "@t3tools/client-runtime/collaboration-chat";
+import { parseMarkdownWithMath } from "@t3tools/shared/markdownMath";
 import { indexGroupMessages } from "../components/collaboration/messageIndex";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import s from "../components/collaboration/workspace.module.css";
 import { createFileRoute } from "@tanstack/react-router";
 import {
+  collaborationQueueOnly,
+  collaborationTextOnly,
   supervisorId,
   type Profile,
   type CollaborationState,
 } from "@t3tools/contracts/collaboration";
 import { useGT, useMessages } from "gt-react";
+import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
+import type { ScreenReaderAnnouncements } from "@t3tools/contracts/settings";
+import { useLiveRegion } from "../hooks/useLiveRegion";
+import { roomActivity } from "../components/ThreadNotificationCoordinator.logic";
 import {
   ArrowDown,
-  ArrowLeft,
+  CornerUpLeft,
   ArrowRight,
   ArrowUp,
-  PanelRightOpen,
+  ArrowUpRight,
   AtSign,
-  ChevronDown,
   ChevronRight,
   Folder,
   FolderPlus,
+  GitBranch,
+  Ellipsis,
   LoaderCircle,
   MessageSquare,
   Monitor,
@@ -95,7 +134,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { use, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import {
   composerSubmissionIntentForKey,
   isPathSuggestionCurrent,
@@ -103,6 +142,7 @@ import {
 } from "../composer-logic";
 import {
   useRoomComposer,
+  roomFollowUp,
   roomRecipients,
   roomReplacement,
   roomTrigger,
@@ -147,9 +187,52 @@ export const Route = createFileRoute("/_chat/collaboration")({
       Number.isSafeInteger(s.messageSeq) &&
       s.messageSeq > 0 && { messageSeq: s.messageSeq }),
   }),
-  component: Collaboration,
 });
 type Line = CollaborationState["messages"][number];
+
+function RoomAnnouncer({
+  room,
+  active,
+  lines,
+  level,
+}: {
+  room: CollaborationState["rooms"][number];
+  active: boolean;
+  lines: ReadonlyArray<Line>;
+  level: ScreenReaderAnnouncements;
+}) {
+  const { regionRef, announce, clear } = useLiveRegion();
+  const m = useMessages();
+  const status = roomActivity(room, active);
+  const last = useRef<{
+    seq: number;
+    status: typeof status;
+    level: ScreenReaderAnnouncements;
+  } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 仅播报进入当前群聊之后的新公开消息和状态。
+  useEffect(() => {
+    const previous = last.current;
+    const seq = lines.at(-1)?.seq ?? 0;
+    last.current = { seq, status, level };
+    if (!previous || previous.level !== level) {
+      clear();
+      return;
+    }
+    const parts: string[] = [];
+    if (level !== "status" && seq > previous.seq) {
+      for (const line of lines) {
+        if (line.seq <= previous.seq || line.author === "user" || line.canceled || line.copied)
+          continue;
+        if (line.author === "system") {
+          if (level === "everything") parts.push(line.body);
+        } else parts.push(line.name + " " + line.body);
+      }
+    }
+    if (status && status !== previous.status) parts.push(m(THREAD_STATUS_TEXT[status]));
+    if (parts.length) announce(parts.join("\n"));
+  }, [status, lines, level, announce, clear, m]);
+  return <span ref={regionRef} className="sr-only" aria-live="polite" aria-atomic="true" />;
+}
 
 function MessageAttachments({ attachments }: { attachments: readonly MessageAttachment[] }) {
   const images = attachments.filter(isImageAttachment);
@@ -185,14 +268,64 @@ function MessageAttachments({ attachments }: { attachments: readonly MessageAtta
     </>
   );
 }
-function Collaboration() {
-  const { room, messageSeq } = Route.useSearch();
-  return <GroupChat key={room} room={room} messageSeq={messageSeq} />;
-}
-function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | undefined }) {
+export function Collaboration() {
+  const { room, messageSeq, environmentId, error } = useCompany();
   const gt = useGT();
+  if (!environmentId) return <main className="m-auto text-sm">{error ?? gt`正在连接…`}</main>;
+  return <GroupChat environmentId={environmentId} key={room} room={room} messageSeq={messageSeq} />;
+}
+function LiveReply({
+  environmentId,
+  reply,
+  person,
+  global,
+  showWork,
+}: {
+  environmentId: EnvironmentId;
+  reply: ReturnType<typeof indexGroupMessages>["liveReplies"][number];
+  person: Profile | undefined;
+  global: boolean;
+  showWork: (thread: string) => void;
+}) {
+  const { data: text } = useEnvironmentQuery(
+    serverEnvironment.collaborationLiveReply({ environmentId, input: reply.input }),
+  );
+  const gt = useGT();
+  if (!text) return null;
+  return (
+    <article className={s.msg} aria-busy="true">
+      <Avatar person={person} size={global ? 24 : 36} face={!person ? 7 : undefined} />
+      <div className={s.body}>
+        <div className={s.meta + " " + s.row}>
+          <span className={s.who}>{reply.run.name}</span>
+          {!global && reply.run.threadId ? (
+            <InlineButton
+              onClick={() => showWork(reply.run.threadId!)}
+            >{gt`查看会话`}</InlineButton>
+          ) : null}
+        </div>
+        <div className={s.text}>{text}</div>
+      </div>
+    </article>
+  );
+}
+function GroupChat({
+  room,
+  messageSeq,
+  environmentId,
+}: {
+  room: string;
+  messageSeq: number | undefined;
+  environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const company = useCompany();
+  const hidden = use(HiddenThreadContext);
+  const windowsDrivePaths = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.windowsDrivePaths,
+  );
   const {
-    environmentId,
     connected,
     dataUpdatedAt,
     operate,
@@ -214,14 +347,16 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
     panel,
     open: openPanel,
     setFailure,
-  } = useCompany();
+  } = company;
   const {
     drafts: [drafts, setDrafts],
     sessions: work,
   } = useGroupMemory();
-  const sessions = useWorkSessions(room + ":" + (current?.workspaceVersion ?? 0), work);
+  const sessions = useWorkSessions(room + ":" + (current?.workspaceVersion ?? 0), work, data);
   const messages = useMessages();
-  const [info, setInfo] = useState<boolean | "progress">(false);
+  const [info, setInfo] = useState<boolean | "progress" | { seq: number; delivery: boolean }>(
+    false,
+  );
   const keybindings = useGroupKeybindings();
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
@@ -237,6 +372,9 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
   const tools = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, panelRef),
   );
+  const fileDialogOpen = useFilePreviewDialogOpen(panelRef);
+  const panelThread = useThreadShell(panelRef);
+  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const closeTools = () => {
     if (panelRef && tools.isOpen) useRightPanelStore.getState().close(panelRef);
   };
@@ -259,9 +397,10 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
   const visible = useSidebarVisibility();
   const submitting = useRef(false);
   const [switching, setSwitching] = useState(false);
+  const [showCheckout, setShowCheckout] = useState(false);
   const branchRef = useRef<BranchToolbarBranchSelectorHandle>(null);
   const contextStrip = useRef<HTMLDivElement>(null);
-  const [jump, setJump] = useState(false);
+  const [away, setJump] = useState<boolean>();
   const input = useRef<ComposerPromptEditorHandle>(null);
   const picker = useRef<HTMLInputElement>(null);
   const timeline = useRef<LegendListRef>(null);
@@ -284,6 +423,29 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
   const { modelName, agentName, settings, instance } = useCompanyProviders(
     checkoutProject?.id ?? null,
   );
+  // 全局对话还要选派发目标，待创建的工作树也始终展示，避免发错目录。
+  const persistentContext =
+    global ||
+    !!draft.prepareWorktree ||
+    shouldShowComposerContextStrip({
+      isDraftHeroState: !current?.lastSeq,
+      persistInActiveThreads: settings.persistComposerContextStrip,
+      hasActiveProject: !!checkoutProject,
+      workspaceModesOffered: !!checkoutRoom,
+      showEnvironmentIndicator: true,
+    });
+  const showContext = persistentContext || showCheckout;
+  const [opening, setOpening] = useState<number>();
+  if (opening === undefined && current && data?.room === room) {
+    setOpening(
+      !messageSeq && settings.openThreadsAtLastUserMessage
+        ? data.messages.findLastIndex((message) => message.author === "user" && !message.canceled)
+        : -1,
+    );
+  }
+  const anchor = opening !== undefined && opening >= 0;
+  const jump = away ?? (anchor || !!messageSeq);
+  useMarkRoomRead(!hidden && !jump);
   const open = useStableCallback((value: Parameters<typeof openPanel>[0]) => {
     setMenu(null);
     openPanel(value);
@@ -312,7 +474,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
   const supplement = useStableCallback((id: string) => {
     setInfo(false);
     if (sessions.compact) sessions.hide();
-    update({ execution: id, queued: false, quote: undefined });
+    update({ execution: id, queued: undefined, quote: undefined });
     input.current?.focusAtEnd();
   });
   const showProfile = useStableCallback((id: string) => {
@@ -327,6 +489,10 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
     setJump(false);
     void timeline.current?.scrollToEnd({ animated: false });
   };
+  const syncJump = useStableCallback(() => {
+    const viewport = timeline.current?.getScrollableNode();
+    if (viewport) setJump(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 105);
+  });
   const reveal = useStableCallback((seq: number) => {
     const list = timeline.current;
     const position = index?.positions.get(seq);
@@ -340,9 +506,10 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
         animated: false,
       })
       .then(() => {
-        const el = list
-          .getScrollableNode()
-          ?.querySelector<HTMLElement>('[data-message-seq="' + seq + '"]');
+        const viewport = list.getScrollableNode();
+        if (!viewport || viewport !== timeline.current?.getScrollableNode()) return;
+        syncJump();
+        const el = viewport.querySelector<HTMLElement>('[data-message-seq="' + seq + '"]');
         el?.animate([{ backgroundColor: "var(--muted)" }, { backgroundColor: "transparent" }], {
           duration: 1600,
         });
@@ -351,7 +518,6 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
   });
   const jumpTo = useStableCallback((seq: number) => {
     setInfo(false);
-    setJump(true);
     if (reveal(seq)) return;
     if (!loadingEarlier) {
       pendingJump.current = seq;
@@ -382,6 +548,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
   const onShortcut = useStableCallback(
     (command: keyof CommandHandlers | "Escape", event: KeyboardEvent) => {
       if (
+        hidden ||
         isCommandPaletteOpen() ||
         panel !== null ||
         document.querySelector(
@@ -415,6 +582,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
         if (!branchRef.current || isTerminalFocused()) return false;
         if (!claim()) return true;
         setMenu(null);
+        if (!showContext) setShowCheckout(true);
         if (command === "composer.branch") branchRef.current.open();
         else
           contextStrip.current
@@ -457,6 +625,10 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
       ),
     [onShortcut, keybindings, shortcutContext],
   );
+  const predicted = usePromptSuggestion(
+    environmentId,
+    allowed && connected && operate && data?.room === room ? index?.suggestionThread : undefined,
+  );
   const memberIds = new Set(data?.members.filter((m) => m.room === room).map((m) => m.person));
   const members =
     current && data ? data.profiles.filter((p) => memberIds.has(p.id)) : manager ? [manager] : [];
@@ -472,6 +644,29 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
     global,
     provider: selection ? instance(selection)?.snapshot : undefined,
     showSkills: settings.showSkillsInSlashMenu,
+  });
+  const speech = useRoomSpeech({
+    environmentId,
+    projectId: checkoutProject?.id,
+    projectName: checkoutProject?.title,
+    owner: `room:${room}:${current?.workspaceVersion ?? 0}`,
+    editor: input,
+    disabled:
+      !allowed ||
+      !operate ||
+      !connected ||
+      !!current?.archived ||
+      !!current?.deleted ||
+      data?.room !== room ||
+      !!draft.submitting ||
+      switching,
+    menuOpen: !!menu,
+    modelPickerOpen: modelOpen,
+    text: draft.text,
+    commit: (text, cursor) => {
+      setMenu(null);
+      update({ text, cursor });
+    },
   });
   if ((connected && !allowed) || !data || !index || !manager || data.room !== room)
     return (
@@ -501,6 +696,27 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
   const memberRole = (p: Profile) => (p.id === manager.id ? assistantRole : p.role);
   const memberHint = (p: Profile) => [p.name, memberRole(p), memberStatus(p)].join(" · ");
   const sending = !!draft.submitting;
+  const hint =
+    !speech.active &&
+    !sending &&
+    !menu &&
+    !modelOpen &&
+    !switching &&
+    !draft.execution &&
+    !draft.quote &&
+    !draft.targetRoom &&
+    !draft.prepareWorktree &&
+    !draft.files.length &&
+    !draft.text.length
+      ? predicted.suggestion
+      : null;
+  const acceptHint = () => {
+    const text = promptSuggestionToAccept(hint, input.current?.readSnapshot().value ?? draft.text);
+    if (!text) return false;
+    update({ text });
+    input.current?.focusAt(text.length);
+    return true;
+  };
   const changeModel = async (next: Profile["model"]) => {
     if (targetRoom) await send({ kind: "model", room: targetRoom.id, model: next });
     else if (!room) update({ model: next });
@@ -511,7 +727,8 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
   const { threads: workThreads, running } = index;
   const { pending } = index;
   const progress = global && current ? linkedProgress(data, pending, connected && operate) : [];
-  const source = data.relays?.findLast((r) => r.room === room);
+  const origins = new Map(data.relays?.filter((r) => r.room === room).map((r) => [r.target, r]));
+  const starter = global && !data.messages.length && !current?.archived;
   const roomLink = (m: Line) => {
     const relay = index.relays.get(m.seq);
     if (!relay) return null;
@@ -520,22 +737,43 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
     if (!linkedRoom || !linkedProject) return null;
     const title = linkedProject.title + " / " + linkedRoom.title;
     const working = connected && data.active.includes(relay.room);
+    if (relay.kind !== "routed") {
+      if (relay.plan) return null;
+      return (
+        <InlineButton
+          data-link=""
+          className="mt-1"
+          title={title}
+          onClick={() => selectRoom(relay.room, relay.target)}
+        >
+          <Folder size={13} />
+          {linkedProject.title}
+          <ArrowUpRight size={13} />
+        </InlineButton>
+      );
+    }
+    const reports = relay.assigned
+      ? gt`已回报` + " " + (relay.reported ?? 0) + " / " + relay.assigned
+      : undefined;
     return (
-      <Button
-        size="compact"
-        variant="outline"
-        className="mt-1.5 max-w-full min-w-0"
-        title={title}
+      <button
+        type="button"
+        className={s.relay}
         aria-label={gt`查看项目会话 · ${{ title }}`}
+        aria-description={reports}
         onClick={() => selectRoom(relay.room, relay.target)}
       >
-        <Folder aria-hidden />
-        <span className="min-w-0 truncate">
-          {relay.kind === "routed" ? gt`查看项目会话` : title}
-        </span>
-        {working && <span className="shrink-0 text-muted-foreground">{gt`工作中`}</span>}
-        <ChevronRight aria-hidden />
-      </Button>
+        <Folder size={15} className="text-muted-foreground" />
+        <span className="max-w-1/3 truncate text-muted-foreground">{linkedProject.title}</span>
+        <ChevronRight size={13} className="text-muted-foreground" aria-hidden />
+        <strong className="flex-1 truncate">{linkedRoom.title}</strong>
+        {(reports || working) && (
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {working ? gt`工作中` : reports}
+          </span>
+        )}
+        <ChevronRight size={15} className="text-muted-foreground" aria-hidden />
+      </button>
     );
   };
   const selected =
@@ -551,10 +789,10 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
         type="button"
         onClick={() => showWork(thread)}
         aria-label={gt`查看会话 · ${{ name: p.name }}`}
-        className="inline-flex min-h-5 shrink-0 items-center gap-0.5 rounded text-xs whitespace-nowrap text-info-foreground hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="inline-flex min-h-5 shrink-0 items-center gap-0.5 rounded text-xs whitespace-nowrap text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {gt`查看会话`}
-        <PanelRightOpen size={13} aria-hidden />
+        <ChevronRight size={12} aria-hidden />
       </button>
     );
   };
@@ -652,29 +890,23 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
     .join(" · ");
   const queueOnly =
     linkedRun?.queueOnly ??
-    (!!localRun && instance(localRun.requested)?.snapshot.collaborationAccess === "brief");
+    (!!localRun && collaborationQueueOnly(instance(localRun.requested)?.snapshot));
+  const queue = roomFollowUp(settings.followUpBehavior, queueOnly, draft.queued) === "queue";
   const quote = draft.quote;
   const briefRecipient = (addressed.recipients.length ? addressed.recipients : [manager]).some(
     (person) => {
       const recipientModel =
         (person.id === manager.id ? null : person.model) ?? model ?? manager.model;
-      return recipientModel && instance(recipientModel)?.snapshot.collaborationAccess === "brief";
+      return recipientModel && collaborationTextOnly(instance(recipientModel)?.snapshot);
     },
   );
-  const addFiles = (files: FileList | readonly File[]) => {
-    const next = [...draft.files];
-    for (const file of files) {
-      if (next.includes(file)) continue;
-      if (!file.size) return setFailure(gt`不能上传空文件或文件夹，请选择文件。`);
-      const kind = classifyComposerAttachmentFile(file);
-      if (kind === "unsupported-image") return setFailure(gt`图片格式不受支持，请转换格式后再试。`);
-      next.push(kind === "image" ? normalizeComposerImageFileMimeType(file) : file);
-    }
-    if (next.length > 12 || next.some((f) => f.name.length > 255))
-      return setFailure(gt`每次最多 12 个文件，文件名不超过 255 字符。`);
-    setFailure(briefRecipient ? (next.map(briefFileError).find(Boolean) ?? "") : "");
-    update({ files: next });
-  };
+  const addFiles = roomFilePicker(
+    gt,
+    draft.files,
+    briefRecipient,
+    (files) => update({ files }),
+    setFailure,
+  );
   const ensureGlobal = async () => {
     if (room) return room;
     const id = await createGlobal();
@@ -757,9 +989,10 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
       }));
     }
   };
-  const submit = async () => {
+  const submit = async (alternate = false) => {
     if (
       submitting.current ||
+      speech.active ||
       sending ||
       !connected ||
       (!draft.text.trim() && !draft.files.length) ||
@@ -788,7 +1021,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
             room,
             ...(linkedRun ? { targetRoom: linkedRun.room } : {}),
             execution,
-            action: queueOnly || draft.queued ? "queue" : "steer",
+            action: roomFollowUp(settings.followUpBehavior, queueOnly, draft.queued, alternate),
             requestId,
             text,
           })
@@ -940,42 +1173,97 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
       );
     }
     const plan = index.plans.get(m.seq);
+    const deliverySeq = index.deliveries.get(m.seq);
+    const subject = plan ?? (deliverySeq ? index.plans.get(deliverySeq) : undefined);
+    const locked =
+      !!current?.archived ||
+      !subject ||
+      !data.rooms.some((r) => r.id === subject.room && !r.archived && !r.deleted);
     const item = index.updates.get(m.seq);
-    const messageRoot = global ? undefined : index.byResult.get(m.seq)?.workspace || workspaceRoot;
+    const source = index.byResult.get(m.seq);
+    const messageRoot = global ? undefined : source?.workspace || workspaceRoot;
+    // 旧工作树的消息不能借用当前工作树打开同名文件。
+    const fileThread =
+      canReadFiles &&
+      panelThread &&
+      project &&
+      panelThread.projectId === project.id &&
+      (panelThread.worktreePath ?? project.workspaceRoot) === messageRoot &&
+      source?.threadId &&
+      index.currentThreads.has(source.threadId) &&
+      !m.copied
+        ? (panelRef ?? undefined)
+        : undefined;
     const jobs = index.jobs.get(m.seq) ?? [];
     const ongoing = jobs.filter((x) => x.state === "running" && x.runId);
     const mine = m.author === "user";
+    const origin = origins.get(m.seq);
+    const handoff = !mine && index.relays.get(m.seq)?.kind === "routed";
     const recipient =
       !mine && m.author !== manager.id
         ? ["@" + manager.name, "@我"].find((tag) => m.body.startsWith(tag + " "))
         : undefined;
+    const report =
+      deliverySeq &&
+      !locked &&
+      !plan &&
+      !mine &&
+      !recipient &&
+      !jobs.length &&
+      !m.body.includes("@")
+        ? parseDeliveryRows(m.body, parseMarkdownWithMath)
+        : undefined;
+    const summary = resultSummary(report);
     const ref = m.quote === null ? undefined : index.messages.get(m.quote);
     return (
       <article className={s.msg + (mine ? " " + s.mine : "")} key={m.seq}>
-        <button
-          aria-label={gt`查看 ${{ name: m.name }} 的资料`}
-          onClick={() => showProfile(m.author)}
-        >
-          <Avatar person={author} face={!mine && !author ? 7 : undefined} />
-        </button>
+        {!mine && (
+          <button
+            aria-label={gt`查看 ${{ name: m.name }} 的资料`}
+            onClick={() => showProfile(m.author)}
+          >
+            <Avatar person={author} size={global ? 24 : 36} face={!author ? 7 : undefined} />
+          </button>
+        )}
         <div className={s.body}>
-          <div className={s.meta + " " + s.row}>
-            <button className={s.plain + " " + s.who} onClick={() => showProfile(m.author)}>
-              {m.name}
-            </button>
-            {m.author === manager.id && <span className={s.role}>{assistantRole}</span>}
-            <time
-              className={s.time}
-              dateTime={m.at}
-              aria-label={formatChatTimestampTooltip(m.at, settings.timestampFormat, messages)}
+          {mine && origin && (
+            <InlineButton
+              data-link=""
+              className="mb-2"
+              onClick={() => selectRoom(origin.origin, origin.seq)}
             >
-              {time(m.at)}
-            </time>
-            {!mine &&
-              !index.relays.has(m.seq) &&
-              workLink(author ?? { id: m.author, name: m.name }, m.seq)}
-          </div>
-          {m.quote !== null && (
+              <CornerUpLeft size={13} />
+              {gt`来自全局对话`}
+            </InlineButton>
+          )}
+          {mine ? (
+            <span className="sr-only">
+              {m.name} · {time(m.at)}
+            </span>
+          ) : (
+            <div className={s.meta + " " + s.row}>
+              <button className={s.plain + " " + s.who} onClick={() => showProfile(m.author)}>
+                {m.name}
+              </button>
+              {!global && m.author === manager.id && m.name !== assistantRole && (
+                <span className={s.role}>{assistantRole}</span>
+              )}
+              <time
+                className={s.time}
+                dateTime={m.at}
+                aria-label={formatChatTimestampTooltip(m.at, settings.timestampFormat, messages)}
+              >
+                {time(m.at)}
+              </time>
+              {handoff && m.quote !== null && (
+                <InlineButton aria-label={gt`查看引用消息`} onClick={() => jumpTo(m.quote!)}>
+                  <CornerUpLeft size={13} />
+                </InlineButton>
+              )}
+              {!global && workLink(author ?? { id: m.author, name: m.name }, m.seq)}
+            </div>
+          )}
+          {m.quote !== null && !handoff && (
             <button
               className={s.plain + " " + s.cite + " text-left hover:underline"}
               onClick={() => jumpTo(m.quote!)}
@@ -999,23 +1287,49 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
               {bodyWithMentions(displayBody(m), jobs)}
             </div>
           ) : (
-            <div className={s.markdown}>
-              {recipient ? (
-                <>
-                  <div className="mb-1">{bodyWithMentions(recipient)}</div>
-                  <ChatMarkdown
-                    text={m.body.slice(recipient.length).trimStart()}
-                    cwd={messageRoot}
-                    lineBreaks
-                  />
-                </>
-              ) : jobs.length ||
-                members.some((p) => m.body.includes("@" + p.name)) ||
-                m.body.includes("@我") ? (
-                <div className={s.text}>{bodyWithMentions(displayBody(m), jobs)}</div>
-              ) : (
-                <ChatMarkdown text={m.body} cwd={messageRoot} lineBreaks />
-              )}
+            <div className={s.markdown + (recipient ? " " + s.addressed : "")}>
+              <FileLinkOpenerContext value={openFileLinkFromChat}>
+                {report && summary ? (
+                  <>
+                    {report.before && (
+                      <ChatMarkdown
+                        text={report.before}
+                        cwd={messageRoot}
+                        threadRef={fileThread}
+                        lineBreaks
+                      />
+                    )}
+                    <DeliveryLink
+                      summary={summary}
+                      show={() => toggleInfo({ seq: deliverySeq!, delivery: true })}
+                    />
+                    {report.after && (
+                      <ChatMarkdown
+                        text={report.after}
+                        cwd={messageRoot}
+                        threadRef={fileThread}
+                        lineBreaks
+                      />
+                    )}
+                  </>
+                ) : recipient ? (
+                  <>
+                    <span>{bodyWithMentions(recipient)} </span>
+                    <ChatMarkdown
+                      text={m.body.slice(recipient.length).trimStart()}
+                      cwd={messageRoot}
+                      threadRef={fileThread}
+                      lineBreaks
+                    />
+                  </>
+                ) : jobs.length ||
+                  members.some((p) => m.body.includes("@" + p.name)) ||
+                  m.body.includes("@我") ? (
+                  <div className={s.text}>{bodyWithMentions(displayBody(m), jobs)}</div>
+                ) : (
+                  <ChatMarkdown text={m.body} cwd={messageRoot} threadRef={fileThread} lineBreaks />
+                )}
+              </FileLinkOpenerContext>
             </div>
           )}
           {m.edits?.length || m.canceled || m.copied ? (
@@ -1046,15 +1360,27 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
             </div>
           ))}
           {roomLink(m)}
+          {!mine && origin && (
+            <InlineButton
+              className="mt-2.5"
+              data-return=""
+              onClick={() => selectRoom(origin.origin, origin.seq)}
+            >
+              {gt`回到助理对话`}
+              <ArrowUpRight size={14} />
+            </InlineButton>
+          )}
           {plan && (
             <Proposal
-              data={data}
-              sources={index.messages}
               plan={plan}
-              changingWorkspace={switching || !!newTree}
-              jump={jumpTo}
+              compact={!global && origin?.kind === "reply"}
+              show={() => toggleInfo({ seq: m.seq, delivery: false })}
+              locked={locked}
               revise={() => replyTo(m, gt`请修改方案，`)}
             />
+          )}
+          {deliverySeq && !locked && !summary && (
+            <DeliveryLink show={() => toggleInfo({ seq: deliverySeq, delivery: true })} />
           )}
           {m.files.some((f) => typeof f !== "string") && (
             <MessageAttachments attachments={m.files.filter((f) => typeof f !== "string")} />
@@ -1070,6 +1396,14 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
         </div>
         <div data-reply="" className="flex items-center gap-0.5 rounded-md bg-background">
           <MessageActions line={m} queued={index.inbox.has(m.seq)} />
+          {!mine && displayBody(m).trim() && (
+            <ReadAloudButton
+              id={`collaboration:${environmentId}:${room}:${m.seq}`}
+              text={displayBody(m)}
+              environmentId={environmentId}
+              windowsDrivePaths={windowsDrivePaths}
+            />
+          )}
           <MessageCopyButton
             text={displayBody(m)}
             label={gt`复制消息`}
@@ -1157,40 +1491,49 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
       </div>
     );
   };
-  const toggleInfo = (next: true | "progress" = true) => {
+  const review = typeof info === "object" ? index.plans.get(info.seq) : undefined;
+  const reviewMessage = typeof info === "object" ? index.messages.get(info.seq) : undefined;
+  const toggleInfo = (next: Exclude<typeof info, false> = true) => {
     closeTools();
     if (viewing) sessions.hide();
     setInfo(viewing || info !== next ? next : false);
     if (isMobile) setOpenMobile(false);
   };
+  const memberButton = (
+    <button
+      className={s.plain + " " + s.stackBtn}
+      aria-label={gt`群聊成员`}
+      onClick={() => toggleInfo()}
+    >
+      <span className={s.stack}>
+        <Avatar size={25} hint={gt`我`} />
+        {members.slice(0, 3).map((p) => (
+          <Avatar key={p.id} person={p} size={25} hint={memberHint(p)} />
+        ))}
+      </span>
+      {members.length + 1}
+    </button>
+  );
   const group = (
     <main
       className={s.collaborationWorkspace}
       style={tools.isOpen && tools.maximized ? { display: "none" } : undefined}
     >
-      <section className={s.main}>
+      <section
+        className={s.main + (starter ? " " + s.starter : "")}
+        data-global={global || undefined}
+      >
         <header className={s.top + (visible ? "" : " " + s.inset)}>
-          {source && (
-            <Button
-              size="icon-sm"
-              variant="ghost-muted"
-              title={gt`返回全局对话`}
-              aria-label={gt`返回全局对话`}
-              onClick={() => selectRoom(source.origin, source.seq)}
-            >
-              <ArrowLeft />
-            </Button>
-          )}
           <WorkspaceBreadcrumb
             ariaLabel={global ? gt`全局对话` : gt`项目与会话`}
             className={s.trail ?? ""}
           >
-            {current && (project || global) && (
+            {(project || global) && (
               <>
                 <WorkspaceBreadcrumbItem>
                   {global ? (
-                    <button className={s.plain + " " + s.crumb} onClick={() => selectRoom("")}>
-                      {gt`我的助理`}
+                    <button className={s.plain + " " + s.crumb} onClick={() => open(manager)}>
+                      <span className="truncate">{manager.name}</span>
                     </button>
                   ) : (
                     project && (
@@ -1200,38 +1543,56 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                     )
                   )}
                 </WorkspaceBreadcrumbItem>
-                <WorkspaceBreadcrumbSeparator />
+                <WorkspaceBreadcrumbSeparator>
+                  <ChevronRight size={14} />
+                </WorkspaceBreadcrumbSeparator>
               </>
             )}
             <WorkspaceBreadcrumbItem current>
-              <WorkspaceBreadcrumbText>{current?.title ?? gt`我的助理`}</WorkspaceBreadcrumbText>
+              <WorkspaceBreadcrumbText>{current?.title ?? gt`新对话`}</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
-          {global && (
-            <Menu>
-              <MenuTrigger
-                render={<Button variant="ghost-muted" size="sm" aria-label={gt`新建项目会话`} />}
-                disabled={sending || !connected}
-              >
-                <FolderPlus />
-                <span className="hidden sm:inline">{gt`新建项目会话`}</span>
-                <ChevronDown />
-              </MenuTrigger>
-              <MenuPopup align="end" className="max-w-xs">
-                {projects.map((p) => (
-                  <MenuItem key={p.id} onClick={() => void create(p.id)}>
-                    <ProjectLabel project={p} />
+          {global && !current && (
+            <div className={s.row + " " + s.topright}>
+              {memberButton}
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-sm"
+                      title={gt`会话操作`}
+                      aria-label={gt`会话操作`}
+                    />
+                  }
+                >
+                  <Ellipsis />
+                </MenuTrigger>
+                <MenuPopup align="end" className="max-w-xs">
+                  <MenuItem onClick={() => toggleInfo()}>
+                    <Users />
+                    {gt`会话信息与用量`}
                   </MenuItem>
-                ))}
-                {projects.length > 0 && <MenuSeparator />}
-                <MenuItem onClick={addProject}>
-                  <FolderPlus />
-                  {gt`添加项目`}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+                  <MenuSeparator />
+                  <div className="px-2 py-1 text-xs text-muted-foreground">{gt`新建项目会话`}</div>
+                  {projects.map((p) => (
+                    <MenuItem
+                      disabled={sending || !connected}
+                      key={p.id}
+                      onClick={() => void create(p.id)}
+                    >
+                      <ProjectLabel project={p} />
+                    </MenuItem>
+                  ))}
+                  {projects.length > 0 && <MenuSeparator />}
+                  <MenuItem disabled={sending || !connected} onClick={addProject}>
+                    <FolderPlus />
+                    {gt`添加项目`}
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            </div>
           )}
-          {!current && <RoomUsage />}
           {current && (
             <div className={s.row + " " + s.topright}>
               {progress.length ? (
@@ -1245,7 +1606,11 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => (pending.length === 1 ? jumpTo(pending[0]!.seq) : toggleInfo())}
+                    onClick={() =>
+                      pending.length === 1 && index.messages.has(pending[0]!.seq)
+                        ? toggleInfo({ seq: pending[0]!.seq, delivery: false })
+                        : toggleInfo()
+                    }
                   >
                     {gt`待确认`} {pending.length}
                   </Button>
@@ -1261,19 +1626,9 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                   <MessagesSquare />
                 </Button>
               )}
-              <button
-                className={s.plain + " " + s.stackBtn}
-                aria-label={gt`群聊成员`}
-                onClick={() => toggleInfo()}
-              >
-                <span className={s.stack}>
-                  <Avatar size={26} hint={gt`我`} />
-                  {members.slice(0, 3).map((p) => (
-                    <Avatar key={p.id} person={p} size={26} hint={memberHint(p)} />
-                  ))}
-                </span>
-                {members.length + 1}
-              </button>
+              {memberButton}
+              <RoomOptions state={{ ...company, data }} room={current} />
+              {!global && <span className="h-4 w-px bg-border" />}
               {!global && !tools.isOpen && (
                 <PanelLayoutControls
                   showTerminalControl={false}
@@ -1299,6 +1654,15 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
             </div>
           )}
         </header>
+        {current && !hidden && connected && data.room === room && (
+          <RoomAnnouncer
+            key={room}
+            room={current}
+            active={!!active}
+            lines={data.messages}
+            level={settings.screenReaderAnnouncements}
+          />
+        )}
         {current && data.messages.length ? (
           <LegendList<Line>
             ref={timeline}
@@ -1307,14 +1671,23 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
             extraData={rowContext}
             className={s.timeline + " " + s.y}
             tabIndex={-1}
+            recycleItems={false}
             estimatedItemSize={90}
-            initialScrollAtEnd
+            {...(anchor
+              ? {
+                  initialScrollIndex: {
+                    index: opening,
+                    viewPosition: 0,
+                    viewOffset: CHAT_LIST_ANCHOR_OFFSET,
+                  },
+                }
+              : { initialScrollAtEnd: true })}
+            onLoad={syncJump}
             maintainVisibleContentPosition
             maintainScrollAtEnd={!jump}
             showsHorizontalScrollIndicator={false}
-            onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) =>
-              setJump(contentSize.height - contentOffset.y - layoutMeasurement.height > 105)
-            }
+            onScroll={syncJump}
+            onLayout={syncJump}
             ListHeaderComponent={
               data.hasOlderMessages ? (
                 <div className="flex justify-center py-3">
@@ -1337,7 +1710,16 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                 <div className={s.stream + " " + s.entry} data-message-seq={m.seq}>
                   {(!i || date !== new Date(data.messages[i - 1]!.at).toLocaleDateString()) && (
                     <div className={s.date}>
-                      {date === new Date().toLocaleDateString() ? gt`今天` : date}
+                      {date === new Date().toLocaleDateString() ? (
+                        <>
+                          {gt`今天`}
+                          <time className="ml-3 tabular-nums" dateTime={m.at}>
+                            {time(m.at)}
+                          </time>
+                        </>
+                      ) : (
+                        date
+                      )}
                     </div>
                   )}
                   {article(m)}
@@ -1347,6 +1729,17 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
             ListFooterComponent={
               active ? (
                 <div className={s.stream}>
+                  {environmentId &&
+                    index.liveReplies.map((reply) => (
+                      <LiveReply
+                        key={reply.run.id}
+                        environmentId={environmentId}
+                        reply={reply}
+                        person={index.profiles.get(reply.run.person)}
+                        global={global}
+                        showWork={showWork}
+                      />
+                    ))}
                   <div className={s.job}>
                     <LoaderCircle size={14} className="animate-spin" />
                     {gt`${{
@@ -1361,6 +1754,11 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
               ) : null
             }
           />
+        ) : starter ? (
+          <div className={s.intro}>
+            <img alt="" src={chorusIcon} />
+            <h2>{gt`想聊点什么？`}</h2>
+          </div>
         ) : (
           <div className={s.timeline + " " + s.y}>
             <div className={s.welcome}>
@@ -1406,6 +1804,11 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
           </div>
         )}
         <div className={s.composer}>
+          <ComposerBanner.Dock>
+            <ComposerBanner.Column>
+              <ReadAloudBar />
+            </ComposerBanner.Column>
+          </ComposerBanner.Dock>
           {jump && (
             <Button data-jump="" variant="outline" size="sm" onClick={latest}>
               <ArrowDown />
@@ -1437,7 +1840,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                 }
               }}
             >
-              <ComposerSurface.Shell contextRow>
+              <ComposerSurface.Shell contextRow={showContext}>
                 {invalidTarget && (
                   <p role="alert" className="mb-2 px-2 text-xs text-warning-foreground">
                     {authorization
@@ -1492,12 +1895,12 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                               size="xs"
                               variant="ghost-muted"
                               disabled={queueOnly}
-                              aria-pressed={queueOnly || !!draft.queued}
-                              onClick={() => update({ queued: !draft.queued })}
+                              aria-pressed={queue}
+                              onClick={() => update({ queued: !queue })}
                             >
                               {queueOnly
                                 ? gt`仅支持原会话排队`
-                                : draft.queued
+                                : queue
                                   ? gt`原会话排队`
                                   : gt`即时追加`}
                             </Button>
@@ -1544,6 +1947,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                       <ComposerPromptEditor
                         isPathQueryActive={() => menu?.kind === "path"}
                         draftKey={room}
+                        richTextEnabled={settings.composerRichTextEnabled}
                         editorRef={input}
                         ariaLabel={global ? gt`全局对话消息` : gt`群聊消息`}
                         suggestionListId={listId}
@@ -1555,15 +1959,19 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                         skills={completion.skills}
                         contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
                         disabled={sending}
-                        className="min-h-10 max-h-42"
+                        className={starter ? "min-h-16.25 max-h-42" : "min-h-11.75 max-h-42"}
+                        placeholderSuffix={
+                          hint ? <PromptSuggestionHint onAccept={acceptHint} /> : undefined
+                        }
                         placeholder={
-                          targetRun
+                          hint ??
+                          (targetRun
                             ? gt`补充本轮要求，不会中断原会话…`
                             : active
                               ? gt`消息排队等候处理，补充原工作请点「补充要求」…`
                               : global
                                 ? gt`发消息给${{ name: manager.name }}，输入 / 查看命令…`
-                                : gt`输入 @ 提及成员或文件，/ 查看命令，$ 选择技能…`
+                                : gt`输入 @ 提及成员或文件，/ 查看命令，$ 选择技能…`)
                         }
                         onChange={(text, cursor, expandedCursor, _near, _ids, changed) => {
                           update({ text, cursor });
@@ -1596,6 +2004,13 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                             else if (!completion.loading) setMenu(null);
                             return true;
                           }
+                          if (hint && !event.altKey && !event.ctrlKey && !event.metaKey) {
+                            if (key === "Escape") {
+                              predicted.dismiss();
+                              return true;
+                            }
+                            if (key === "Tab" || key === "ArrowRight") return acceptHint();
+                          }
                           if (key !== "Enter") return false;
                           const intent = composerSubmissionIntentForKey({
                             event,
@@ -1608,8 +2023,9 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                             sendShortcut: settings.sendShortcut,
                             prompt: draft.text,
                           });
-                          if (intent !== "foreground") return false;
-                          void submit();
+                          if (intent !== "foreground" && !(intent === "alternate" && targetRun))
+                            return false;
+                          void submit(intent === "alternate");
                           return true;
                         }}
                         onPaste={(e, readClipboard) => {
@@ -1695,7 +2111,18 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                         >
                           <AtSign />
                         </Button>
-                        <div className={s.fill} />
+                        {!persistentContext && checkoutProject && checkoutRoom && (
+                          <Button
+                            variant="ghost-muted"
+                            size="icon-sm"
+                            title={gt`分支与工作树`}
+                            aria-label={gt`分支与工作树`}
+                            aria-expanded={showCheckout}
+                            onClick={() => setShowCheckout(!showCheckout)}
+                          >
+                            <GitBranch />
+                          </Button>
+                        )}
                         <AgentModel
                           picker={{ open: modelOpen, onOpenChange: setModelOpen }}
                           value={model}
@@ -1711,12 +2138,15 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                             reset={() => void changeModel(null)}
                           />
                         )}
+                        <div className={s.fill} />
+                        {speech.controls}
                         <Button
                           data-send=""
                           size="icon-sm"
                           aria-label={gt`发送`}
                           disabled={
                             !connected ||
+                            speech.active ||
                             sending ||
                             switching ||
                             waitingForTree ||
@@ -1749,6 +2179,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                 )}
                 <ComposerSurface.ContextStrip
                   ref={contextStrip}
+                  className={showContext ? undefined : "hidden"}
                   onPointerDownCapture={() => setMenu(null)}
                 >
                   {catalog && (
@@ -1792,7 +2223,7 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
           )}
         </div>
       </section>
-      {current && !tools.isOpen && !viewing && info && (
+      {!tools.isOpen && !viewing && info && typeof info !== "object" && (
         <>
           <button className={s.shade} onClick={() => setInfo(false)} aria-label={gt`收起详情`} />
           <aside className={s.right}>
@@ -1821,15 +2252,17 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
                       <h3>
                         {gt`群聊成员`} {members.length + 1}
                       </h3>
-                      <Button
-                        variant="ghost-muted"
-                        size="icon-sm"
-                        aria-label={global ? gt`管理会话成员` : gt`管理群成员和资料范围`}
-                        title={global ? gt`管理会话成员` : gt`管理群成员和资料范围`}
-                        onClick={() => open("members")}
-                      >
-                        <Users />
-                      </Button>
+                      {current && (
+                        <Button
+                          variant="ghost-muted"
+                          size="icon-sm"
+                          aria-label={global ? gt`管理会话成员` : gt`管理群成员和资料范围`}
+                          title={global ? gt`管理会话成员` : gt`管理群成员和资料范围`}
+                          onClick={() => open("members")}
+                        >
+                          <Users />
+                        </Button>
+                      )}
                     </div>
                     <div className={s.members}>
                       {sorted.filter((p) => responders.has(p.id)).map((p) => person(p))}
@@ -1896,9 +2329,30 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
     </main>
   );
   return (
-    <div ref={sessions.measure} className="flex h-dvh w-full min-w-0">
+    <div ref={sessions.measure} className="flex h-dvh w-full min-w-0" inert={hidden}>
       {group}
-      {panelRef && tools.isOpen && (
+      {typeof info === "object" &&
+        review &&
+        (reviewMessage || info.delivery) &&
+        !viewing &&
+        !tools.isOpen && (
+          <ProposalPanel
+            key={review.digest}
+            plan={review}
+            data={data}
+            sources={index.messages}
+            compact={sessions.compact}
+            close={() => setInfo(false)}
+            delivery={info.delivery}
+            changingWorkspace={switching || !!newTree}
+            jump={jumpTo}
+            revise={() => {
+              setInfo(false);
+              if (reviewMessage) replyTo(reviewMessage, gt`请修改方案，`);
+            }}
+          />
+        )}
+      {panelRef && (tools.isOpen || fileDialogOpen) && (
         <ChatView
           key={panelRef.threadId}
           environmentId={panelRef.environmentId}
@@ -1911,10 +2365,10 @@ function GroupChat({ room, messageSeq }: { room: string; messageSeq: number | un
         <WorkSessions
           key={room}
           sessions={sessions}
-          members={[...data.profiles]}
-          threads={workThreads}
-          executions={data.executions}
+          group={index}
           onAppend={supplement}
+          onSent={latest}
+          jump={jumpTo}
           environmentId={environmentId}
           responders={
             new Set(

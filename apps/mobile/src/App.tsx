@@ -27,6 +27,9 @@ import { ProjectChipIconRasterizer } from "./native/ProjectChipIconImages";
 import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
 import * as Dialog from "./components/ui/Dialog";
 import { useAuth } from "@clerk/expo";
+import { isChorus } from "./lib/mobileBranding";
+import { resetRootStack } from "./lib/root-stack-reset";
+import { openCollaborationHome } from "./features/collaboration/collaborationHost";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { subscribeMovedThreadDrafts } from "@t3tools/client-runtime/state/peerLinks";
 import { environmentCatalog } from "./connection/catalog";
@@ -173,6 +176,7 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
 const appLinking = {
   prefixes: [
     Linking.createURL("/"),
+    "chorus://",
     "t3code://",
     "t3code-dev://",
     "t3code-preview://",
@@ -196,7 +200,7 @@ const appLinking = {
       consumeNativeLaunchIntent: () => consumeAndroidLaunchIntent("url"),
       cloudConfigured: hasCloudPublicConfig(),
       isAndroid: Platform.OS === "android",
-    })) ?? (await launchWorkspaceURL()),
+    })) ?? (isChorus ? null : await launchWorkspaceURL()),
   getActionFromState: (
     state: Parameters<typeof getActionFromState>[0],
     options: Parameters<typeof getActionFromState>[1],
@@ -249,7 +253,15 @@ function handleNavigationReady(): void {
   if (Platform.OS === "android") {
     // Expo caches a tap even when the URL event arrives before navigation mounts.
     const path = takeCachedAndroidNotificationPath(Linking);
-    if (path) linkToAppPath(path);
+    if (path) {
+      linkToAppPath(path);
+      return;
+    }
+  }
+  if (isChorus && !hasCloudPublicConfig()) {
+    const routes = rootNavigationRef.getRootState()?.routes;
+    if (routes?.length === 1 && routes[0]?.name === "Home")
+      openCollaborationHome(rootNavigationRef, false);
   }
 }
 
@@ -314,7 +326,7 @@ function ConnectLaunch() {
   const empty = useAtomValue(environmentCatalog.catalogValueAtom, (catalog) =>
     catalog.isReady ? catalog.entries.size === 0 : undefined,
   );
-  const pending = !isSignedIn && (empty === undefined || (empty && !isLoaded));
+  const pending = !isSignedIn && (empty === undefined || ((empty || isChorus) && !isLoaded));
   const decided = useRef(false);
   const { colorScheme } = useControlTheme();
 
@@ -322,11 +334,16 @@ function ConnectLaunch() {
   useLayoutEffect(() => {
     if (decided.current || pending) return;
     decided.current = true;
-    if (!empty || isSignedIn) return;
+    const openChats = isChorus && (isSignedIn || empty === false);
+    if (!openChats && (!empty || isSignedIn)) return;
     whenRootNavigationReady(() => {
       // A notification or link already chose its own destination.
       const routes = rootNavigationRef.getRootState()?.routes;
       if (routes?.length !== 1 || routes[0]?.name !== "Home") return;
+      if (openChats) {
+        openCollaborationHome(rootNavigationRef, Boolean(isSignedIn));
+        return;
+      }
       holdLaunchSplashForWelcome();
       // Welcome opens over the splash, so its first frame must already hold the decoded artwork.
       void Promise.race([
@@ -335,7 +352,9 @@ function ConnectLaunch() {
       ]).then(() => {
         const current = rootNavigationRef.getRootState()?.routes;
         if (current?.length === 1 && current[0]?.name === "Home") {
-          rootNavigationRef.navigate("Welcome");
+          if (isChorus)
+            resetRootStack(rootNavigationRef, () => ({ index: 0, routes: [{ name: "Welcome" }] }));
+          else rootNavigationRef.navigate("Welcome");
         }
       });
     });

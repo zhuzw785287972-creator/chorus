@@ -35,6 +35,7 @@ import { StatusPill } from "../../components/StatusPill";
 import { environmentCatalog } from "../../connection/catalog";
 import { pairRouteDirectly } from "../../connection/onboarding";
 import { cn } from "../../lib/cn";
+import { isChorus } from "../../lib/mobileBranding";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -44,7 +45,7 @@ import { SessionPermissions } from "./access/SessionPermissions";
 import { SettingsDragHandle } from "./components/SettingsDragHandle";
 import { SettingsSection } from "./components/SettingsSection";
 
-const ICON_SIZE = Platform.OS === "android" ? 24 : 22;
+const ICON_SIZE = isChorus ? 20 : Platform.OS === "android" ? 24 : 22;
 const REMOVE_SIZE = 20;
 
 const ROUTE_ICONS: Record<ConnectionRouteKind, AppSymbolName> = {
@@ -305,18 +306,22 @@ function RouteRow(props: {
           .filter((part) => part !== null)
           .join(", ")}
         className={cn(
-          "min-w-0 flex-1 flex-row items-center gap-4 py-4 android:py-3",
-          address !== null ? "android:min-h-18" : "android:min-h-14",
+          "min-w-0 flex-1 flex-row items-center",
+          isChorus ? "gap-2.5 py-2" : "gap-4 py-4 android:py-3",
+          isChorus && (address !== null ? "min-h-[62px]" : "min-h-[50px]"),
+          !isChorus && (address !== null ? "android:min-h-18" : "android:min-h-14"),
           !props.editing && props.onPairDirectly === undefined && "pr-4",
         )}
       >
-        <SymbolView
-          name={ROUTE_ICONS[connectionRouteKind(route)]}
-          size={ICON_SIZE}
-          tintColorClassName="accent-icon"
-          type="monochrome"
-          weight="regular"
-        />
+        <View className={isChorus ? "size-6 items-center justify-center" : undefined}>
+          <SymbolView
+            name={ROUTE_ICONS[connectionRouteKind(route)]}
+            size={ICON_SIZE}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+            weight="regular"
+          />
+        </View>
         <View className="min-w-0 flex-1 gap-0.5 android:gap-1">
           <View className="flex-row items-center gap-2">
             <Text numberOfLines={1} className="shrink text-lg text-foreground android:text-base">
@@ -338,7 +343,12 @@ function RouteRow(props: {
             ) : null}
           </View>
           {address !== null ? (
-            <Text numberOfLines={1} className="text-sm text-foreground-muted">
+            <Text
+              numberOfLines={isChorus ? undefined : 1}
+              className={
+                isChorus ? "text-xs text-foreground-muted" : "text-sm text-foreground-muted"
+              }
+            >
               {isLearned(route)
                 ? gt`${{ address }} · found automatically`
                 : isPairedOverConnect(route)

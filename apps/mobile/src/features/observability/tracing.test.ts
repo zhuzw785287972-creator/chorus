@@ -13,10 +13,20 @@ import * as Tracing from "./tracing";
 vi.mock("expo-constants", () => ({
   default: {
     expoConfig: {
-      extra: {},
+      extra: { relay: { url: "https://relay.example.invalid" } },
     },
   },
 }));
+
+vi.mock("expo-observe", () => {
+  throw new Error("Observe needs an EAS project ID");
+});
+
+it("starts without Expo crash reporting when the relay is configured but no EAS project exists", async () => {
+  const { crashReportingAvailable, setCrashReportsEnabled } = await import("./observe");
+  expect(crashReportingAvailable).toBe(false);
+  await setCrashReportsEnabled(true);
+});
 
 const layerTracingTo = (fetchFn: typeof fetch) =>
   Tracing.layerFromConfig(

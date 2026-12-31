@@ -4097,6 +4097,9 @@ const layerWsRpc = (
             readCollaborationUsage(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           [WS_METHODS.collaborationSearch]: (input) =>
             searchRoomMessages(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          [WS_METHODS.collaborationLiveReply]: (input) => company.liveReply(input),
+          [WS_METHODS.collaborationDrafts]: () => company.drafts,
+          [WS_METHODS.collaborationSaveDraft]: (input) => company.saveDraft(input),
           [WS_METHODS.collaborationSubscribe]: ({ room, window }) =>
             company.subscribe(room, window, messageOwner),
           [WS_METHODS.collaborationCommand]: (input) =>

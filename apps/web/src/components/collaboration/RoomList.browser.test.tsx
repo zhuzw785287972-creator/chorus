@@ -3,6 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
+import { getClientSettings, __setClientSettingsForTests } from "../../hooks/useSettings";
+import { readLocalApi } from "../../localApi";
 import { RoomList } from "./RoomList";
 import { projectRemovalBlock, roomSections, unusedRoom, type Room } from "./roomSections";
 
@@ -27,14 +29,17 @@ const rooms: Room[] = [
   { ...base, id: "empty", title: "空白对话", empty: true, lastSeq: 0 },
   { ...base, id: "draft", title: "草稿对话", empty: true, lastSeq: 0 },
 ];
-function fixture(list = rooms) {
+function fixture(list = rooms, room = "one", globalDraft = false) {
   const send = vi.fn(async () => true);
   const select = vi.fn();
+  const action = vi.fn();
   const sidebar = (
     <RoomList
       state={{
         data: { rooms: list, active: [] },
-        room: "one",
+        room,
+        globalDraft,
+        draftActionRef: { current: action },
         projects: [],
         connected: true,
         operate: true,
@@ -50,11 +55,56 @@ function fixture(list = rooms) {
       }}
     />
   );
-  return { sidebar, send, select };
+  return { sidebar, send, select, action };
 }
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+
+it("marks a new global draft without creating a room or exposing saved room actions", async () => {
+  const { sidebar, send, select } = fixture([], "");
+  await using _screen = await render(sidebar);
+  const draft = page.getByText("新对话", { exact: true });
+  await expect.element(draft).toBeVisible();
+  expect(draft.element().closest('[aria-current="page"]')).not.toBeNull();
+  await expect.element(button("会话操作 · 新对话")).not.toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+});
+
+it("uses a draft context menu for right click and keyboard and confirms discard without organizing chats", async () => {
+  const { sidebar, send, select, action } = fixture(rooms, "one", true);
+  const confirm = vi
+    .spyOn(readLocalApi()!.dialogs, "confirm")
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  try {
+    await using _screen = await render(sidebar);
+    const draft = button("新对话");
+    await draft.click({ button: "right" });
+    await item("继续编辑").click();
+    expect(select).toHaveBeenCalledWith("");
+    draft.element().focus();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await item("丢弃草稿…").click();
+    expect(action).not.toHaveBeenCalled();
+    await draft.click({ button: "right" });
+    await item("丢弃草稿…").click();
+    expect(action).toHaveBeenCalledExactlyOnceWith(false);
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it("can reopen an empty global draft from another room without sending a command", async () => {
+  const { sidebar, send, select } = fixture(rooms, "one", true);
+  await using _screen = await render(sidebar);
+  await expect.element(button("第一条对话")).toHaveAttribute("aria-current", "page");
+  await button("新对话").click();
+  expect(select).toHaveBeenCalledWith("");
+  expect(send).not.toHaveBeenCalled();
+});
 
 it("offers one entry per pending plan and jumps to the linked global message or the local original", async () => {
   const { sidebar, select } = fixture([
@@ -130,6 +180,55 @@ it("keeps deletion cancelable, restores a deleted room and limits cleanup to roo
   expect(select).not.toHaveBeenCalled();
 });
 
+it("requires a separate confirmation for both single and batch permanent deletion", async () => {
+  const original = getClientSettings();
+  __setClientSettingsForTests({ ...original, confirmThreadDelete: false });
+  try {
+    const { sidebar, send } = fixture([
+      ...rooms,
+      { ...base, id: "other", title: "另一条", deleted: true },
+    ]);
+    await using _screen = await render(
+      <div style={{ width: 224, overflow: "hidden" }}>
+        <RoomList
+          {...sidebar.props}
+          header={(actions) => (
+            <div className="flex items-center justify-between">
+              <span className="w-32 shrink-0">Chorus</span>
+              {actions}
+            </div>
+          )}
+        />
+      </div>,
+    );
+    await button("管理会话").click();
+    await item("回收站 (2)").click();
+    await button("会话操作 · 删除对话").click();
+    await item("永久删除…").click();
+    await expect.element(page.getByText("确定永久删除「删除对话」？")).toBeVisible();
+    await button("取消").click();
+    expect(send).not.toHaveBeenCalled();
+    await button("管理会话").click();
+    await item("多选会话").click();
+    await page.getByRole("checkbox", { name: "全选" }).click();
+    const cancel = button("取消多选").element();
+    expect(cancel.getBoundingClientRect().right).toBeLessThanOrEqual(
+      page.getByText("Chorus").element().parentElement!.getBoundingClientRect().right,
+    );
+    await button("批量操作 (2)").click();
+    await item("永久删除…").click();
+    expect(send).not.toHaveBeenCalled();
+    await button("永久删除").click();
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      kind: "organize",
+      rooms: ["four", "other"],
+      action: "purge",
+    });
+  } finally {
+    __setClientSettingsForTests(original);
+  }
+});
+
 it("keeps archived and deleted rooms out of batch operations", async () => {
   const { sidebar, send } = fixture();
   await using _screen = await render(sidebar);
@@ -146,6 +245,65 @@ it("keeps archived and deleted rooms out of batch operations", async () => {
     action: "group",
     value: "待整理",
   });
+});
+
+it("honors archive, unpin and trash preferences without skipping the empty-room safeguard", async () => {
+  const original = getClientSettings();
+  const confirm = vi.spyOn(readLocalApi()!.dialogs, "confirm").mockResolvedValue(false);
+  __setClientSettingsForTests({
+    ...original,
+    confirmThreadArchive: true,
+    confirmThreadUnpin: true,
+    confirmThreadDelete: false,
+  });
+  try {
+    const { sidebar, send } = fixture([{ ...base, pinned: true }, rooms[4]!]);
+    await using _screen = await render(sidebar);
+    for (const action of ["取消置顶", "归档"]) {
+      await button("会话操作 · 第一条对话").click();
+      await item(action).click();
+    }
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalled();
+    await button("会话操作 · 第一条对话").click();
+    await item("移至回收站…").click();
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      kind: "organize",
+      rooms: ["one"],
+      action: "delete",
+    });
+    await button("管理会话").click();
+    await item("清理空白会话…").click();
+    await button("取消").click();
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    confirm.mockRestore();
+    __setClientSettingsForTests(original);
+  }
+});
+
+it("orders by creation when requested and shows the selected branch in a custom row", async () => {
+  const original = getClientSettings();
+  __setClientSettingsForTests({
+    ...original,
+    sidebarThreadSortOrder: "created_at",
+    sidebarRowLayout: { top: ["title"], middle: ["branch"], hidden: ["time", "agents"] },
+  });
+  try {
+    const { sidebar } = fixture([
+      { ...base, creationOrder: 1, branch: "feat/a" },
+      { ...rooms[1]!, creationOrder: 2, branch: "feat/b" },
+    ]);
+    await using _screen = await render(sidebar);
+    expect(button("第一条对话").element().textContent).toContain("feat/a");
+    const first = button("第一条对话").element();
+    expect(
+      button("第二条对话").element().compareDocumentPosition(first) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  } finally {
+    __setClientSettingsForTests(original);
+  }
 });
 
 it("preserves activity order within each section and only reuses pristine drafts", () => {

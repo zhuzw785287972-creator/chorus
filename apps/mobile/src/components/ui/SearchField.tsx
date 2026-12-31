@@ -1,3 +1,4 @@
+import { isChorus } from "../../lib/mobileBranding";
 import { useState, type RefObject } from "react";
 import { Pressable, TextInput, type TextInputInstance, View } from "react-native";
 
@@ -6,6 +7,7 @@ import { useAndroidControlSizing } from "./useAndroidControlSizing";
 
 export interface SearchFieldProps {
   readonly autoFocus?: boolean;
+  readonly compact?: boolean;
   readonly inputRef: RefObject<TextInputInstance | null>;
   readonly accessibilityLabel: string;
   readonly clearAccessibilityLabel: string;
@@ -17,6 +19,7 @@ export interface SearchFieldProps {
 }
 
 export function SearchField({
+  compact,
   inputRef,
   autoFocus = true,
   accessibilityLabel,
@@ -45,13 +48,19 @@ export function SearchField({
   };
   return (
     <View
-      className="min-w-0 flex-1 flex-row items-center rounded-full border border-input-border bg-input"
+      className={`min-w-0 flex-1 flex-row items-center ${compact ? "" : isChorus ? "rounded-[14px] bg-card" : "rounded-full border border-input-border bg-input"}`}
       style={{
         minHeight: Math.max(48, 42 * scale),
         gap: 7 * scale,
         paddingHorizontal: 10.5 * scale,
       }}
     >
+      {compact ? (
+        <View
+          pointerEvents="none"
+          className="absolute inset-x-0 inset-y-1 rounded-[13px] bg-subtle-strong"
+        />
+      ) : null}
       <SymbolView
         name="magnifyingglass"
         size={mediumIconSize}
@@ -70,7 +79,10 @@ export function SearchField({
         cursorColorClassName="accent-focus"
         selectionHandleColorClassName="accent-focus"
         className="min-w-0 flex-1 font-sans text-base text-foreground"
-        style={{ minHeight: Math.max(48, 42 * scale), paddingVertical: 7 * scale }}
+        style={{
+          minHeight: Math.max(48, 42 * scale),
+          paddingVertical: 7 * scale,
+        }}
         value={field.text}
         onChangeText={changeText}
         onSubmitEditing={onSubmit}

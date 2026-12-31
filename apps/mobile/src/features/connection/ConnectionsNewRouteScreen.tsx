@@ -39,6 +39,7 @@ import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
+import { isChorus } from "../../lib/mobileBranding";
 import { openAccount } from "../layout/account-presentation";
 
 type ConnectionsNewRouteParams = {
@@ -276,20 +277,26 @@ function PairingForm({
         <View collapsable={false} className="gap-6.5">
           {signInFirst ? signIn : null}
           <PairingScanCard
-            compact={signInFirst}
+            compact={isChorus || signInFirst}
             cameraActive={cameraActive}
             onScan={handleQrScan}
             onScanPress={() => void handleScanPress()}
           />
 
           <View collapsable={false} className="gap-2">
-            <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+            <Text
+              className={cn(
+                "px-4 text-sm font-t3-medium text-foreground-muted",
+                isChorus && "px-2 text-xs",
+              )}
+            >
               {gt`Or enter the address and code`}
             </Text>
             <View
               collapsable={false}
               className={cn(
                 "overflow-hidden rounded-[26px] border-continuous border bg-grouped-card",
+                isChorus && "rounded-[18px]",
                 pairingConnectionError ? "border-danger-foreground" : "border-transparent",
               )}
             >
@@ -347,10 +354,17 @@ function PairingScanCard(props: {
 }) {
   const gt = useGT();
   const light = useAppearancePreferences().themeAppearance === "light";
-  const hint = gt`On desktop, open Sharing & access or run ${{ command: "t3 pair" }}.`;
+  const hint = isChorus
+    ? gt`On your computer, go to Sharing & access and select Create link.`
+    : gt`On desktop, open Sharing & access or run ${{ command: "t3 pair" }}.`;
   if (props.compact && !props.cameraActive) {
     return (
-      <View className="overflow-hidden rounded-[26px] border-continuous">
+      <View
+        className={cn(
+          "overflow-hidden rounded-[26px] border-continuous",
+          isChorus && "rounded-[18px]",
+        )}
+      >
         <ListRow
           icon="qrcode.viewfinder"
           label={gt`Scan QR code`}
@@ -451,7 +465,12 @@ function T3ConnectSection() {
 
   return (
     <View collapsable={false} className="gap-2">
-      <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+      <Text
+        className={cn(
+          "px-4 text-sm font-t3-medium text-foreground-muted",
+          isChorus && "px-2 text-xs",
+        )}
+      >
         <T>Or use the managed relay</T>
       </Text>
       <CloudEnvironmentRows

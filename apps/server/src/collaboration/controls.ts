@@ -170,6 +170,7 @@ export const makeUpdates = Effect.fn("Collaboration.updates")(function* (
   const list = (
     room: string,
   ) => sql<WorkUpdate>`SELECT CASE WHEN x.room=${room} THEN u.seq ELSE l.seq END AS seq,
+      CASE WHEN x.room=${room} AND u.kind='steer' THEN u.request_id END AS "messageId",
       u.execution,u.kind,u.state,u.reason,u.acknowledged,u.next_execution AS "nextExecution"
     FROM collaboration_updates u JOIN collaboration_executions x ON x.id=u.execution
     JOIN collaboration_rooms r ON r.id=x.room

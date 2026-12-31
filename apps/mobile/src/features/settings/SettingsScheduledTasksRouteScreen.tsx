@@ -1,3 +1,5 @@
+import { isChorus } from "../../lib/mobileBranding";
+import { mobileProduct } from "../../lib/mobileBranding";
 import { getMessages, msg, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
@@ -818,7 +820,7 @@ function TaskForm({
     if (draft.schedule.mode === "once" && !offersOnce) {
       Dialog.alert(
         gt`Once is not available here`,
-        gt`This environment runs an older ${{ product: "T3 Code" }}. Update it to schedule a one-time task, or pick another schedule.`,
+        gt`This environment runs an older ${{ product: mobileProduct }}. Update it to schedule a one-time task, or pick another schedule.`,
       );
       return;
     }
@@ -1843,6 +1845,7 @@ function ScheduledTaskTemplates({
           </View>
           <Button
             label={gt`Use template`}
+            accessibilityLabel={isChorus ? gt`Use template` + " · " + m(template.title) : undefined}
             tone="text"
             size="compact"
             onPress={() => onUseTemplate(template)}

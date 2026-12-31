@@ -1,4 +1,5 @@
 import {
+  collaborationQueueOnly,
   type CollaborationState,
   type Execution,
   type WorkUpdate,
@@ -232,8 +233,8 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
                       )}
                     </span>
                   ))}
-                  {!global && instance(x.requested)?.snapshot.collaborationAccess === "brief" && (
-                    <span>{gt`${{ agent: agentName(x.requested) }} · 支持停止、原会话排队和指定文件，不能浏览整个项目或即时追加。`}</span>
+                  {!global && collaborationQueueOnly(instance(x.requested)?.snapshot) && (
+                    <span>{gt`${{ agent: agentName(x.requested) }} · 支持停止，补充要求排在原会话下一轮。`}</span>
                   )}
                   {x.ruleVersion && <span>{gt`SOUL · v${{ n: x.ruleVersion }}`}</span>}
                   {!global && (

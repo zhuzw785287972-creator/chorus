@@ -48,6 +48,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
@@ -564,6 +565,18 @@ const decodeSettingsFileJsonExit = Schema.decodeUnknownExit(fromLenientJson(Sche
 const decodePersistedServerSettingsExit = Schema.decodeUnknownExit(PersistedServerSettings);
 const decodeProviderInstanceIdExit = Schema.decodeUnknownExit(ProviderInstanceId);
 
+// Chorus 不向上游团队发送反馈。只调整生效值，保留已有配置。
+export const supportsAgentFeedback = Effect.map(
+  HostProcess.Environment,
+  (env) => env.T3CODE_COLLABORATION_DESKTOP !== "1",
+);
+
+function applyFeedbackSupport(settings: ServerSettings, supported: boolean): ServerSettings {
+  return supported || settings.agentFeedback.mode === "off"
+    ? settings
+    : { ...settings, agentFeedback: { mode: "off" } };
+}
+
 /**
  * The settings on disk with the managed policy laid over them, read without the service: no
  * database, no write, no legacy migration. Only a missing file is a first run and reads as the
@@ -582,7 +595,7 @@ export const readServerSettingsFromDisk = Effect.gen(function* () {
       ),
     ),
   );
-  return managed.applyLocks(settings);
+  return applyFeedbackSupport(managed.applyLocks(settings), yield* supportsAgentFeedback);
 }).pipe(Effect.withSpan("ServerSettings.readServerSettingsFromDisk"));
 
 type ServerSettingsFileReport =
@@ -1188,10 +1201,14 @@ const make = Effect.gen(function* () {
     providers: managedProviders,
     summary: managedPolicy,
   } = yield* ManagedPolicy.ManagedPolicy;
+  const feedbackSupported = yield* supportsAgentFeedback;
   // Locks are laid over every settings value that leaves this service, never persisted.
   const toEffective = (settings: ServerSettings) =>
     resolveTextGenerationProvider(
-      managedProviders.applyLimits(managed.applyLocks(settings)),
+      applyFeedbackSupport(
+        managedProviders.applyLimits(managed.applyLocks(settings)),
+        feedbackSupported,
+      ),
       managedProviders.isDriverAllowed,
     );
   const writeSemaphore = yield* Semaphore.make(1);

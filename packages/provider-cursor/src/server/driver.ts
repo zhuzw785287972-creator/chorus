@@ -21,6 +21,7 @@ import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/sel
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type { CursorAdapterDriverEnv } from "./adapter.ts";
 import { CursorProviderCapabilities, localCapabilities } from "./capabilities.ts";
+import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import { localGrokId } from "@t3tools/contracts/collaboration";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -58,6 +59,15 @@ const decodeCursorSettings = Schema.decodeSync(CursorSettings);
 const isSdkRunnerError = Schema.is(CursorAgentSdk.CursorAgentSdkRunnerError);
 
 const DRIVER_KIND = ProviderDriverKind.make("cursor");
+const grokEffortLabels = new Map([
+  ["none", "关闭"],
+  ["low", "低"],
+  ["medium", "中"],
+  ["high", "高"],
+  ["xhigh", "超高"],
+  ["max", "最高"],
+]);
+
 const MAINTENANCE_CAPABILITIES = makeManualOnlyProviderMaintenanceCapabilities({
   provider: DRIVER_KIND,
   packageName: null,
@@ -132,6 +142,7 @@ export const CursorDriver: ProviderDriver<
       const home =
         (yield* HostProcess.Platform) === "darwin" ? yield* HostProcess.HomeDirectory : "";
       const random = yield* SecureRandom.SecureRandom;
+      const sessions = yield* McpProviderSessions;
       const root = path.join(host.paths.stateDir, "grok-local");
       yield* Effect.tryPromise({
         try: () => clearGrokInputs(root),
@@ -148,15 +159,30 @@ export const CursorDriver: ProviderDriver<
           enabled && phase === "probe"
             ? yield* Effect.promise(() => readGrok(home, config.binaryPath))
             : undefined;
-        const capabilities = createModelCapabilities({ optionDescriptors: [] });
-        const models = Array.from(install?.models.keys() ?? [], (slug) => ({
+        const models = Array.from(install?.models ?? [], ([slug, { efforts }]) => ({
           slug,
           name: slug,
           isCustom: false,
-          capabilities,
+          capabilities: createModelCapabilities({
+            optionDescriptors:
+              efforts.length > 1
+                ? [
+                    {
+                      id: "effort",
+                      role: "reasoning",
+                      type: "select",
+                      label: "推理强度",
+                      options: efforts.map((id) => ({ id, label: grokEffortLabels.get(id) ?? id })),
+                    },
+                  ]
+                : [],
+          }),
           supportsTextGeneration: false,
           notice:
-            "协作会话使用本机 Grok 配置。仅支持文字与指定文件快照，可停止，补充要求排在下一轮。",
+            (efforts.length === 1
+              ? `推理强度固定为 ${grokEffortLabels.get(efforts[0]!) ?? efforts[0]}。`
+              : "") +
+            "协作会话使用本机 Grok 配置。可按授权只读项目，附件限文本，补充要求排在下一轮。",
         }));
         return stampIdentity({
           ...buildServerProvider({
@@ -178,11 +204,12 @@ export const CursorDriver: ProviderDriver<
                 : phase === "initial"
                   ? "正在检测本机 Grok Build。"
                   : models.length
-                    ? "沿用本机 Grok 配置。协作会话仅支持文字和指定资料，可停止，补充消息顺序执行。"
+                    ? "沿用本机 Grok 配置。协作会话可按授权只读项目，可停止，补充消息顺序执行。"
                     : "未找到本机 Grok CLI 或可用的回环模型配置。",
             },
           }),
-          collaborationAccess: "brief",
+          collaborationAccess: models.length ? "project" : "brief",
+          collaborationFeatures: { textAttachmentsOnly: true, steering: false },
           setup: { canAuthenticate: false, canInstall: false },
         });
       });
@@ -214,7 +241,7 @@ export const CursorDriver: ProviderDriver<
           makeCursorAdapter({ instanceId, environment: {} }).pipe(
             Effect.provideService(
               CursorAgentSdk.CursorAgentSdkRunner,
-              makeGrokRunner(home, root, random, config.binaryPath),
+              makeGrokRunner(home, root, random, sessions.read, config.binaryPath),
             ),
           ),
       });

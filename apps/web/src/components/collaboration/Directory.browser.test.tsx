@@ -70,6 +70,7 @@ it("filters tags and assigns multiple tags through the native select", async () 
   await search.fill("");
   await expect.element(button("新增助理")).not.toBeInTheDocument();
   await expect.element(button("新增 Agent")).toBeVisible();
+  await button("筛选与管理标签").click();
   await page.getByRole("button", { name: /^未打标签/ }).click();
   await expect.element(button("编辑 工程师")).not.toBeInTheDocument();
   await expect.element(button("编辑 小和")).toBeVisible();

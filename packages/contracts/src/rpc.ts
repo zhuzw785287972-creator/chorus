@@ -1,8 +1,10 @@
 import {
   CollaborationCommand,
+  CollaborationDraft,
   CollaborationError,
   CollaborationState,
   CollaborationWindow,
+  LiveReplyRequest,
   DeliveryRequest,
   DeliveryPreview,
   UsageEntry,
@@ -737,6 +739,9 @@ export const WS_METHODS = {
   collaborationUsage: "collaboration.usage",
   collaborationSearch: "collaboration.search",
   collaborationSubscribe: "collaboration.subscribe",
+  collaborationDrafts: "collaboration.drafts",
+  collaborationSaveDraft: "collaboration.saveDraft",
+  collaborationLiveReply: "collaboration.liveReply",
   collaborationCommand: "collaboration.command",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
@@ -2777,6 +2782,23 @@ const WsCollaborationSubscribeRpc = Rpc.make(WS_METHODS.collaborationSubscribe, 
   error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
   stream: true,
 });
+const WsCollaborationDraftsRpc = Rpc.make(WS_METHODS.collaborationDrafts, {
+  payload: Schema.Struct({}),
+  success: Schema.Union([Schema.Array(CollaborationDraft), CollaborationDraft]),
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsCollaborationSaveDraftRpc = Rpc.make(WS_METHODS.collaborationSaveDraft, {
+  payload: CollaborationDraft,
+  success: CollaborationDraft,
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+});
+const WsCollaborationLiveReplyRpc = Rpc.make(WS_METHODS.collaborationLiveReply, {
+  payload: LiveReplyRequest,
+  success: Schema.String,
+  error: Schema.Union([CollaborationError, EnvironmentAuthorizationError]),
+  stream: true,
+});
 const WsCollaborationCommandRpc = Rpc.make(WS_METHODS.collaborationCommand, {
   payload: CollaborationCommand,
   success: Schema.Void,
@@ -2976,6 +2998,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsCollaborationUsageRpc,
   WsCollaborationSearchRpc,
   WsCollaborationSubscribeRpc,
+  WsCollaborationDraftsRpc,
+  WsCollaborationSaveDraftRpc,
+  WsCollaborationLiveReplyRpc,
   WsCollaborationCommandRpc,
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,

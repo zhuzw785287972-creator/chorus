@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
+import { isChorus } from "~/branding";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { msg } from "gt-react";
 
@@ -37,7 +38,7 @@ class DesktopCliCommandLoadError extends Schema.TaggedError<DesktopCliCommandLoa
 }
 
 export function getDesktopCliCommandBridge(): DesktopCliCommandBridge | undefined {
-  return typeof window === "undefined" ? undefined : window.desktopBridge?.cliCommand;
+  return isChorus || typeof window === "undefined" ? undefined : window.desktopBridge?.cliCommand;
 }
 
 const loadDesktopCliCommandState = Effect.fn("loadDesktopCliCommandState")(function* () {

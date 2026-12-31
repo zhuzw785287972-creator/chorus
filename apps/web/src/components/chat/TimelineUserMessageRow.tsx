@@ -97,6 +97,8 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
+import { useNowMinute } from "../../hooks/useNowMinute";
+import { WorkThreadContext } from "../collaboration/WorkThreadContext";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import {
   MESSAGE_HEADING_LEVEL,
@@ -744,10 +746,18 @@ function UserTimelineRow({
   const unknownAttachments = (row.message.attachments ?? []).filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
+  const work = use(WorkThreadContext);
+  const job =
+    work?.threadId === ctx.threadRef?.threadId ? work?.instructions.get(row.message.id) : undefined;
+  const [original, setOriginal] = useState(false);
   const userMessage = resolveUserMessagePresentation(row.message);
   const ownerAuthor =
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
-  const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
+  const author = job
+    ? (job.name ?? gt`我`)
+    : userMessage.attribution === "t3code"
+      ? "T3 Code"
+      : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
   const folded = userMessage.attribution === "agent";
   const [expanded, setExpanded] = useState(false);
@@ -758,7 +768,10 @@ function UserTimelineRow({
     sender?.title?.trim();
   const senderLabel =
     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
-  const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
+  const resolvedContext = resolveUserMessageContext({
+    ...row.message,
+    text: job?.instruction && !original && !ctx.findActive ? job.instruction : userMessage.text,
+  });
   const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
@@ -1192,7 +1205,22 @@ function UserTimelineRow({
       className="group @container flex flex-col items-end gap-1"
       data-user-message-attribution={folded ? "agent" : undefined}
     >
-      {userMessage.attribution === "t3code" ? (
+      {job?.first && <WorkStartTime at={row.message.createdAt} />}
+      {job ? (
+        <div className="flex max-w-full items-start gap-3">
+          {job.instruction && userMessage.text !== job.instruction && (
+            <button
+              type="button"
+              className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+              aria-expanded={original}
+              onClick={() => setOriginal(!original)}
+            >
+              {original ? gt`收起原文` : gt`查看原始请求`}
+            </button>
+          )}
+          {job.sender ?? <span className="text-sm font-medium">{gt`我`}</span>}
+        </div>
+      ) : userMessage.attribution === "t3code" ? (
         <p
           className="me-1 text-2xs text-muted-foreground/70"
           data-user-message-attribution="t3code"
@@ -1230,7 +1258,7 @@ function UserTimelineRow({
       <div
         className={cn(
           "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
-          (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
+          (job || mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
           row.groupedWithNext && "rounded-br-md",
           BUBBLE_CHIP_CLASS_NAME,
           userMessage.attribution === "guest"
@@ -1645,3 +1673,18 @@ const UserMessageBody = memo(function UserMessageBody(props: {
     />
   );
 });
+
+function WorkStartTime({ at }: { at: string }) {
+  const now = new Date(useNowMinute() + "Z");
+  const gt = useGT();
+  const messages = useMessages();
+  const { timestampFormat } = use(TimelineRowCtx);
+  return (
+    <time className="mb-5 w-full text-center text-xs text-muted-foreground" dateTime={at}>
+      {new Date(at).toDateString() === now.toDateString() && (
+        <span className="mr-3">{gt`今天`}</span>
+      )}
+      {formatDayAwareTimestamp(at, timestampFormat, now.getTime(), undefined, messages)}
+    </time>
+  );
+}

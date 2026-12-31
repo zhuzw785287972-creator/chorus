@@ -23,6 +23,12 @@ import {
   dismissChatOverlays,
   retainThreadOverlaysForThread,
 } from "./components/chat/threadOverlayRetention";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
+import {
+  roomActivity,
+  roomNotificationFeed,
+} from "./components/ThreadNotificationCoordinator.logic";
 import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
@@ -160,6 +166,11 @@ function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
  */
 function startDocumentTitle(router: AppRouter): void {
   const readOnGuestPage = () => router.state.matches.some((match) => match.routeId === "/guest");
+  const readOpenRoom = () =>
+    router.state.location.pathname === "/collaboration"
+      ? (router.state.location.search.room ?? null)
+      : null;
+  let openRoom = readOpenRoom();
   let openThreadRef = readOpenThreadRef(router);
   let onGuestPage = readOnGuestPage();
   const write = async () => {
@@ -174,14 +185,21 @@ function startDocumentTitle(router: AppRouter): void {
       openThreadRef === null
         ? null
         : appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(openThreadRef));
-    const project =
-      thread === null
-        ? null
-        : appAtomRegistry.get(
-            environmentProjects.projectAtom(
-              scopeProjectRef(thread.environmentId, thread.projectId),
-            ),
-          );
+    const feed =
+      openRoom && getClientSettings().screenReaderWindowTitle && !thread
+        ? appAtomRegistry.get(roomNotificationFeed)
+        : null;
+    const room =
+      feed && feed.room === openRoom
+        ? feed.rooms.find((r) => r.id === openRoom && !r.deleted)
+        : undefined;
+    const status = room && feed ? roomActivity(room, feed.active.includes(room.id)) : null;
+    const projectRef = thread
+      ? scopeProjectRef(thread.environmentId, thread.projectId)
+      : room && !room.global && feed
+        ? scopeProjectRef(feed.environmentId, ProjectId.make(room.projectId))
+        : null;
+    const project = projectRef && appAtomRegistry.get(environmentProjects.projectAtom(projectRef));
     const title = resolveWindowTitle({
       appDisplayName: resolveServerBackedAppDisplayName({
         baseName: APP_BASE_NAME,
@@ -191,10 +209,14 @@ function startDocumentTitle(router: AppRouter): void {
           appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
       }),
       projectTitle: project ? (scratchProjectDefaultLabel(project, m) ?? project.title) : null,
-      threadTitle: thread?.title ?? null,
+      threadTitle: thread?.title ?? room?.title ?? null,
       ...(getClientSettings().screenReaderWindowTitle && {
         screenReader: {
-          threadStatus: thread === null ? null : resolveWindowTitleThreadStatus(thread, m),
+          threadStatus: thread
+            ? resolveWindowTitleThreadStatus(thread, m)
+            : status
+              ? m(THREAD_STATUS_TEXT[status])
+              : null,
         },
       }),
       desktop: isElectron,
@@ -218,12 +240,15 @@ function startDocumentTitle(router: AppRouter): void {
   const updateOpenThread = () => {
     const next = readOpenThreadRef(router);
     const nextOnGuestPage = readOnGuestPage();
+    const nextRoom = readOpenRoom();
     if (
+      nextRoom === openRoom &&
       nextOnGuestPage === onGuestPage &&
       (next && scopedThreadKey(next)) === (openThreadRef && scopedThreadKey(openThreadRef))
     ) {
       return;
     }
+    openRoom = nextRoom;
     openThreadRef = next;
     onGuestPage = nextOnGuestPage;
     watchOpenThread();
@@ -232,6 +257,9 @@ function startDocumentTitle(router: AppRouter): void {
   watchOpenThread();
   appAtomRegistry.subscribe(primaryServerConfigAtom, write, { immediate: true });
   appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
+  appAtomRegistry.subscribe(roomNotificationFeed, () => {
+    if (openRoom && getClientSettings().screenReaderWindowTitle) void write();
+  });
   subscribeClientSettings(write);
   subscribeClientSettingsHydration(write);
   onLocaleChange(write);

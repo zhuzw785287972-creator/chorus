@@ -72,10 +72,10 @@ export function UsageControl({
         {gt`用量统计`}
       </Button>
       {scope && (
-        <Modal wide title={gt`用量统计`} close={() => setScope(null)}>
-          <div className="grid gap-3 p-4 text-sm sm:p-6">
-            <div className="flex flex-wrap gap-2">
-              <div className="min-w-44 flex-1">
+        <Modal size="report" title={gt`用量统计`} close={() => setScope(null)}>
+          <div className="@container grid min-w-0 grid-cols-1 gap-3 text-sm">
+            <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2">
+              <div className="min-w-0">
                 <Select value={scope} onValueChange={(value) => value && setScope(value)}>
                   <SelectTrigger aria-label={gt`统计范围`}>
                     <SelectValue>{scopes[scope]}</SelectValue>
@@ -87,7 +87,7 @@ export function UsageControl({
                   </SelectPopup>
                 </Select>
               </div>
-              <div className="min-w-36 flex-1">
+              <div className="min-w-0">
                 <Select value={group} onValueChange={(value) => value && setGroup(value)}>
                   <SelectTrigger aria-label={gt`分组方式`}>
                     <SelectValue>{groups[group]}</SelectValue>
@@ -102,13 +102,13 @@ export function UsageControl({
                 </Select>
               </div>
             </div>
-            <div className="text-xs text-muted-foreground">
+            <div className="text-pretty text-xs text-muted-foreground">
               {scope === "linked"
                 ? gt`含当前全局对话和项目会话在本次关联期间的全部活动。`
                 : scope === "all"
                   ? gt`含已归档和回收站中的协作会话。`
                   : gt`仅统计当前会话，不含其他会话的派工。`}
-              {gt`仅计各 Agent 自身回报的 Token。总输入含缓存，输出含推理。`}
+              <div>{gt`仅计各 Agent 自身回报的 Token。总输入含缓存，输出含推理。`}</div>
             </div>
             <UsageReport key={scope} room={room} scope={scope} request={request} group={group} />
           </div>
@@ -191,7 +191,7 @@ function UsageReport({
       </div>
       {rows.length > 0 && (
         <>
-          <div className="grid gap-2 rounded-lg bg-muted/50 p-3 sm:grid-cols-3 sm:items-center">
+          <div className="grid grid-cols-1 gap-2 rounded-lg bg-muted/50 p-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] @lg:items-center">
             <div className="font-medium">
               {gt`已回报合计`}
               {!!total.incomplete && (
@@ -211,7 +211,7 @@ function Metrics({ stats }: { stats: ReturnType<typeof collaborationUsage>["tota
   const gt = useGT();
   const locale = useLocale();
   return (
-    <dl className="grid grid-cols-2 gap-2 tabular-nums sm:col-span-2 sm:grid-cols-4 sm:text-right">
+    <dl className="grid grid-cols-2 gap-2 tabular-nums @sm:grid-cols-4 @lg:text-right">
       {[
         [gt`未缓存输入`, stats.uncached],
         [gt`总输入`, stats.input],
@@ -255,7 +255,10 @@ function UsageRows({
   return (
     <div className="divide-y">
       {rows.slice(0, limit).map(({ key, stats, entry, model, receipt }) => (
-        <div key={JSON.stringify(key)} className="grid gap-2 p-3 sm:grid-cols-3 sm:items-center">
+        <div
+          key={JSON.stringify(key)}
+          className="grid grid-cols-1 gap-2 p-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] @lg:items-center"
+        >
           <div className="min-w-0 [overflow-wrap:anywhere]">
             {group === "agent" ? (
               entry.name

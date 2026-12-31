@@ -1,3 +1,4 @@
+import type { BlurViewProps } from "expo-blur";
 import { GlassView, isGlassEffectAPIAvailable } from "expo-glass-effect";
 import type { ReactNode, Ref } from "react";
 import {
@@ -29,6 +30,7 @@ interface GlassSurfaceProps extends ViewProps {
   readonly tintColor?: ColorValue | null;
   readonly tintColorClassName?: string;
   readonly chrome?: "default" | "none";
+  readonly blurTarget?: BlurViewProps["blurTarget"];
   readonly fallbackColor?: ColorValue;
   readonly fallbackClassName?: string;
 }
@@ -41,6 +43,7 @@ export function GlassSurface({
   tintColor,
   tintColorClassName,
   fallbackColor,
+  blurTarget,
   fallbackClassName,
   className,
   style,
@@ -95,7 +98,7 @@ export function GlassSurface({
       )}
       style={[surfaceStyle, style]}
     >
-      <GlassBackdrop fallbackColor={fallbackColor} />
+      <GlassBackdrop lens={!!blurTarget} fallbackColor={fallbackColor} blurTarget={blurTarget} />
       {children}
     </View>
   );

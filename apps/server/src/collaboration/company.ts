@@ -1,3 +1,5 @@
+import { replyStream } from "./liveReplies.ts";
+import * as Deferred from "effect/Deferred";
 import { userBody, userPrompt } from "./messageText.ts";
 import { assignment, makeRecovery, uncertain, type Dispatch } from "./recovery.ts";
 import {
@@ -34,6 +36,7 @@ import {
   type Plan,
   type Invitation,
   type CollaborationState,
+  type CollaborationDraft,
   type CollaborationWindow,
   type CollaborationReply,
   type Execution,
@@ -42,6 +45,8 @@ import {
   type CollaborationAccess,
   type MessageAttachment,
   supervisorId,
+  collaborationTextOnly,
+  collaborationQueueOnly,
   type CollaborationCommand,
   type DeliveryRequest,
   type DeliveryPreview,
@@ -61,6 +66,7 @@ import { briefAttachmentPrompt } from "./briefAttachments.ts";
 import { makeNativeAsk, makeValidator, type Ask } from "./nativeThreads.ts";
 import { makeProjectRelays } from "./projectRelays.ts";
 import { makeRoomOrganization } from "./roomOrganization.ts";
+import { makeRoomDrafts } from "./roomDrafts.ts";
 import { makeMessageHistory } from "./messageHistory.ts";
 import { explicitProjectRoute, resolveProjectRoutes } from "./projectRouting.ts";
 import * as Context from "effect/Context";
@@ -76,6 +82,14 @@ export class Company extends Context.Service<
   Company,
   {
     readonly recover: Effect.Effect<void, CollaborationError>;
+    readonly liveReply: typeof replyStream;
+    readonly drafts: Stream.Stream<
+      readonly CollaborationDraft[] | CollaborationDraft,
+      CollaborationError
+    >;
+    readonly saveDraft: (
+      input: CollaborationDraft,
+    ) => Effect.Effect<CollaborationDraft, CollaborationError>;
     readonly subscribe: (
       room: string,
       window?: CollaborationWindow,
@@ -125,7 +139,16 @@ export const makeCompany = Effect.fn("Company.make")(function* (
   validate: (
     selection: ModelSelection,
   ) => Effect.Effect<CollaborationAccess, CollaborationError> = () => Effect.succeed("project"),
-  briefProviders: Effect.Effect<ReadonlySet<string>> = Effect.succeed(new Set<string>()),
+  providerLimits: Effect.Effect<{
+    pending?: ReadonlySet<string>;
+    brief: ReadonlySet<string>;
+    queueOnly: ReadonlySet<string>;
+    textOnly: ReadonlySet<string>;
+  }> = Effect.succeed({
+    brief: new Set<string>(),
+    queueOnly: new Set<string>(),
+    textOnly: new Set<string>(),
+  }),
   workspace?: RoomWorkspace,
   folders?: ManagedProjectFolders["Service"],
   attachmentsDir = "",
@@ -136,6 +159,7 @@ export const makeCompany = Effect.fn("Company.make")(function* (
   const recovery = yield* makeRecovery(controls.finalReply);
   const people = yield* makePeople();
   const organization = yield* makeRoomOrganization();
+  const { drafts, saveDraft, refreshDrafts } = yield* makeRoomDrafts(problem);
   const relay = yield* makeProjectRelays();
   const { append } = relay;
   const roomLocks = yield* KeyedLock.make<string>();
@@ -250,8 +274,10 @@ export const makeCompany = Effect.fn("Company.make")(function* (
     return {
       room,
       rooms,
+      liveReplies: true,
+      draftSync: true,
       ...(visible?.global && !options?.internal
-        ? yield* relay.activity(room, yield* briefProviders, processing)
+        ? yield* relay.activity(room, (yield* providerLimits).queueOnly, processing)
         : {}),
       relays:
         visible && !options?.internal
@@ -407,6 +433,8 @@ export const makeCompany = Effect.fn("Company.make")(function* (
     approved: Plan | null = null,
     source: number = state.messages.at(-1)!.seq,
     initialRun?: Execution,
+    replyModel?: ModelSelection | null,
+    replyTo?: Execution,
   ) {
     const { room, profiles: pool } = state;
     const currentRoom = state.rooms.find((r) => r.id === room)!;
@@ -415,6 +443,9 @@ export const makeCompany = Effect.fn("Company.make")(function* (
       initialRun?.mode === "supervisor"
         ? initialRun.requested
         : (currentRoom.model ?? manager.model!);
+    // 工作会话的选择仅作用于这条追问，助理派工仍按项目和成员设置继承。
+    const directModel =
+      initialRun?.requested ?? replyModel ?? (to.lead ? model : (to.model ?? model));
     const projectId = ProjectId.make(currentRoom.projectId);
     const current = state.members.filter((m) => m.room === room).map((m) => m.person);
 
@@ -530,7 +561,7 @@ export const makeCompany = Effect.fn("Company.make")(function* (
       )
         return yield* fail("资料权限或 Agent 规则已变更，原派工没有继续。");
       const modelSelection =
-        resume?.requested ?? (parent ? person.workModel : person.model) ?? model;
+        resume?.requested ?? (parent ? (person.workModel ?? model) : directModel);
       const sources = request.sources ?? [];
       const imageSources = request.images ?? [];
       const materials = Array.from(new Set([...sources, ...imageSources]));
@@ -663,6 +694,7 @@ export const makeCompany = Effect.fn("Company.make")(function* (
                   !previous && (request.fresh || mode === "review" || mode === "test"),
                 ),
                 limited: contents !== null,
+                edit,
                 ...(mode === "read" && access === "selected" && !bound && !previous
                   ? { resumePrompt: buildPrompt }
                   : {}),
@@ -760,16 +792,26 @@ export const makeCompany = Effect.fn("Company.make")(function* (
           finished.extra;
       }
     });
-    const brief = yield* briefProviders;
+    let limits = yield* providerLimits;
+    // 冷启动的占位目录没有实际能力，先等所选实例完成原生探测再确定范围。
+    if (limits.pending?.has(directModel.instanceId)) {
+      yield* validate(directModel);
+      limits = yield* providerLimits;
+    }
+    const { brief, textOnly } = limits;
     if (to.id !== manager.id) {
-      // 直接提及时按实际 Agent 收窄默认权限，保留成员已指定的文件范围。
-      const directModel = initialRun?.requested ?? to.model ?? model;
-      const textOnly =
-        brief.has(directModel.instanceId) &&
-        state.scopes.some((s) => s.person === to.id && s.access === "project");
+      // 从工作标签追问时，资料范围不能回退到更宽的群默认权限。
+      const constrained =
+        replyTo?.access === "selected"
+          ? { access: "selected" as const, files: replyTo.files }
+          : replyTo?.access === "brief" ||
+              (brief.has(directModel.instanceId) &&
+                state.scopes.some((s) => s.person === to.id && s.access === "project"))
+            ? { access: "brief" as const }
+            : {};
       yield* answer(
         to,
-        { ...to, question: text, ...(textOnly ? { access: "brief" as const } : {}) },
+        { ...to, question: text, ...constrained },
         "我",
         source,
         null,
@@ -780,7 +822,8 @@ export const makeCompany = Effect.fn("Company.make")(function* (
       );
       return;
     }
-    const restricted = currentRoom.global || brief.has(model.instanceId);
+    const restricted =
+      currentRoom.global || replyTo?.access === "brief" || brief.has(directModel.instanceId);
     const transfer = currentRoom.global
       ? yield* relay.context(currentRoom, source, projectRoot)
       : null;
@@ -1004,6 +1047,8 @@ export const makeCompany = Effect.fn("Company.make")(function* (
         linked: !currentRoom.global && worktreePath !== null,
         local: restricted,
         brief,
+        textOnly,
+        localTextOnly: textOnly.has(directModel.instanceId),
         manager,
         enabled,
         roster: roster.filter((p) => !p.lead),
@@ -1043,12 +1088,14 @@ export const makeCompany = Effect.fn("Company.make")(function* (
           mode: "supervisor",
           access: approved || restricted ? "brief" : "project",
           plan,
-          model,
+          model: directModel,
           files: [],
           workspace: root,
           instruction: text,
           version,
         }));
+      const published = yield* Deferred.make<boolean>();
+      yield* Effect.addFinalizer(() => Deferred.succeed(published, false));
       const decision: typeof CollaborationReply.Type | null = yield* (
         resume
           ? recovery.reply(resume, room, manager, branch)
@@ -1057,11 +1104,12 @@ export const makeCompany = Effect.fn("Company.make")(function* (
                 ? prompt +
                     "\n格式校验失败。上一条决定没有执行，不要重派已交付的工作。请只补正上条 JSON，保留原结论。方案 plan 内必须包含 title、body、acceptance、files、sources （真实消息数字数组）。清单 checklist 内必须单独写 base、text、sources。reply 和 invitations 都必需。invitations 中的 planRef、recheck、replaces 仅在需要时填写，且只能填整数。"
                 : prompt,
-              model,
+              directModel,
               projectId,
               reports.length || correcting ? [] : incoming,
               {
                 ...context(manager, parent, approved ? "plan:" + plan : restricted ? "brief" : ""),
+                published: Deferred.await(published),
                 ...(!correcting && (reports.length > 0 || history.some((m) => m.seq !== source))
                   ? { resumePrompt: (prior: string) => supervisorPrompt(info, prior) }
                   : {}),
@@ -1075,6 +1123,7 @@ export const makeCompany = Effect.fn("Company.make")(function* (
         ),
       );
       if (!decision) {
+        yield* Deferred.succeed(published, false);
         correcting = true;
         continue;
       }
@@ -1158,7 +1207,8 @@ export const makeCompany = Effect.fn("Company.make")(function* (
               ruleVersion: yield* register(candidate, false, manager.id),
             };
             pool.push(person);
-            notices.push("已创建" + name + "（" + candidate.role + "）。");
+            const role = candidate.role === name ? "" : `（${candidate.role}）`;
+            notices.push(`已创建${name}${role}。`);
           }
           if (person.lead) return yield* fail("不能将助理作为协作 Agent指派。");
           if (!current.includes(person.id)) {
@@ -1224,9 +1274,13 @@ export const makeCompany = Effect.fn("Company.make")(function* (
       );
       pending = batch.questions;
       assignmentSeq = batch.seq;
+      yield* Deferred.succeed(
+        published,
+        !pending.length && batch.seq !== source && !!decision.reply.trim(),
+      );
       if (!pending.length) return;
     }
-  });
+  }, Effect.scoped);
 
   // 最后一轮查询交回结果前，刚入队的消息也必须能唤醒会话。
   const rescan = new Map<string, string>();
@@ -1320,6 +1374,17 @@ export const makeCompany = Effect.fn("Company.make")(function* (
           if (errors.length) return yield* fail(errors.join("；"));
           return;
         }
+        const prior = item.reply_to
+          ? state.executions.find((x) => x.id === item.reply_to && x.person === to.id)
+          : undefined;
+        if (
+          item.reply_to &&
+          (!prior ||
+            !state.workThreads.some(
+              (t) => t.threadId === prior.threadId && t.person === to.id && t.current,
+            ))
+        )
+          return yield* fail("排队期间工作区或工作会话已变化，未继续投递。");
         active.set(room, new Set([to.id]));
         yield* notify;
         yield* respond(
@@ -1331,6 +1396,8 @@ export const makeCompany = Effect.fn("Company.make")(function* (
           plan,
           item.source,
           resumed,
+          yield* decodeModel(item.reply_model),
+          prior,
         );
       }).pipe(
         Effect.catch((e) =>
@@ -1450,7 +1517,12 @@ export const makeCompany = Effect.fn("Company.make")(function* (
       }
       if (input.kind === "organize" || input.kind === "linkRoom") {
         const busy = new Set<string>();
-        if (input.kind === "linkRoom" || input.action === "delete" || input.action === "archive") {
+        if (
+          input.kind === "linkRoom" ||
+          input.action === "delete" ||
+          input.action === "archive" ||
+          input.action === "purge"
+        ) {
           for (const item of yield* recovery.pending(null)) busy.add(item.room);
           for (const key of yield* roomLocks.activeKeys) busy.add(key);
           for (const key of active.keys()) busy.add(key);
@@ -1470,6 +1542,8 @@ export const makeCompany = Effect.fn("Company.make")(function* (
           return;
         }
         yield* organization.organize(input, busy);
+        if (input.action === "delete" || input.action === "purge" || input.action === "restore")
+          yield* refreshDrafts;
         return;
       }
       if (input.kind === "setup") {
@@ -1690,7 +1764,10 @@ export const makeCompany = Effect.fn("Company.make")(function* (
         }
         if ((yield* updates.stopping(target.id)).length)
           return yield* fail("运行已在停止中，未重复发送。");
-        if (input.action === "steer" && (yield* briefProviders).has(target.requested.instanceId))
+        if (
+          input.action === "steer" &&
+          (yield* providerLimits).queueOnly.has(target.requested.instanceId)
+        )
           return yield* fail("当前 Agent 不支持运行中插入消息。请明确选择原会话排队。");
         if (input.action !== "stop") {
           if (!input.text || target.mode === "supervisor")
@@ -1771,6 +1848,24 @@ export const makeCompany = Effect.fn("Company.make")(function* (
       const recipients = [...new Set(input.recipients ?? [to.id])];
       if (recipients[0] !== to.id || (recipients.length > 1 && recipients.includes(manager.id)))
         return yield* fail("请单独联系助理，或同时点名多位 Agent。");
+      const reply = input.workReply;
+      const prior = reply
+        ? state.executions.findLast((x) => x.threadId === reply.threadId && x.person === to.id)
+        : undefined;
+      if (reply) {
+        if (
+          !prior ||
+          input.targetRoom ||
+          input.prepareWorktree ||
+          recipients.length !== 1 ||
+          input.workspaceVersion !== current.workspaceVersion ||
+          !state.workThreads.some(
+            (t) => t.current && t.person === to.id && t.threadId === reply.threadId,
+          )
+        )
+          return yield* fail("工作会话与当前成员或工作区不匹配，请返回对话重新选择。");
+        if (reply.model) yield* validate(reply.model);
+      }
       const peopleById = new Map(state.profiles.map((p) => [p.id, p]));
       const addressed: Profile[] = [];
       for (const id of recipients) {
@@ -1805,13 +1900,16 @@ export const makeCompany = Effect.fn("Company.make")(function* (
       const limit = getProviderAttachmentLimitError(attachments);
       if (limit) return yield* fail(limit);
       if (attachments.length) {
-        const brief = yield* briefProviders;
+        const { textOnly } = yield* providerLimits;
         const target =
           (destination ? state.rooms.find((r) => r.id === destination.id)?.model : current.model) ??
           manager.model!;
         if (
           (addressed.length ? addressed : [manager]).some((person) =>
-            brief.has((person.id === manager.id ? target : (person.model ?? target)).instanceId),
+            textOnly.has(
+              (reply?.model ?? (person.id === manager.id ? target : (person.model ?? target)))
+                .instanceId,
+            ),
           )
         ) {
           yield* briefAttachmentPrompt(attachmentsDir, room, attachments, text);
@@ -1871,8 +1969,8 @@ export const makeCompany = Effect.fn("Company.make")(function* (
         );
         return { room: destination.id, person: manager.id };
       }
-      yield* sql`INSERT INTO collaboration_wakes(source,room,manager,grant_version,prompt,original_text,operator,recipients)
-        VALUES(${source},${room},${input.to},${version},${content},${text},${owner},${recipients.length > 1 ? yield* json(recipients) : null})`;
+      yield* sql`INSERT INTO collaboration_wakes(source,room,manager,grant_version,prompt,original_text,operator,recipients,reply_model,reply_to)
+        VALUES(${source},${room},${input.to},${version},${content},${text},${owner},${recipients.length > 1 ? yield* json(recipients) : null},${yield* encodeModel(reply?.model ?? null)},${prior?.id ?? null})`;
       return { room, person: input.to };
     });
     const pending = yield* sql.withTransaction(work).pipe(Effect.mapError(problem));
@@ -1967,7 +2065,15 @@ export const makeCompany = Effect.fn("Company.make")(function* (
       }),
     );
   }, Effect.mapError(problem));
-  return Company.of({ command, subscribe, recover, delivery });
+  return Company.of({
+    command,
+    subscribe,
+    liveReply: replyStream,
+    recover,
+    delivery,
+    drafts,
+    saveDraft,
+  });
 });
 
 export const layer = Layer.effect(
@@ -1975,17 +2081,24 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
     const registry = yield* ProviderInstanceRegistry;
-    const briefProviders = Effect.gen(function* () {
-      const brief = new Set<string>();
+    const providerLimits = Effect.gen(function* () {
+      const pending = new Set<string>(),
+        brief = new Set<string>(),
+        textOnly = new Set<string>(),
+        queueOnly = new Set<string>();
       for (const instance of yield* registry.listInstances) {
-        if (
-          instance.enabled &&
-          (yield* instance.snapshot.getSnapshot).collaborationAccess === "brief"
-        )
+        if (!instance.enabled) continue;
+        const snapshot = yield* instance.snapshot.getSnapshot;
+        if (snapshot.collaborationAccess === "brief") {
           brief.add(instance.instanceId);
+          if (!snapshot.models.length) pending.add(instance.instanceId);
+        }
+        if (collaborationTextOnly(snapshot)) textOnly.add(instance.instanceId);
+        if (collaborationQueueOnly(snapshot)) queueOnly.add(instance.instanceId);
       }
-      return brief;
+      return { pending, brief, textOnly, queueOnly };
     });
+    const validate = yield* makeValidator;
     const config = yield* ServerConfig.ServerConfig;
     const attachmentsDir = yield* (yield* FileSystem.FileSystem)
       .realPath(config.attachmentsDir)
@@ -1995,8 +2108,8 @@ export const layer = Layer.effect(
       settings.defaultModelSelection,
       config.stateDir,
       yield* makeNativeControls,
-      yield* makeValidator,
-      briefProviders,
+      (selection) => validate(selection).pipe(Effect.map((result) => result.access)),
+      providerLimits,
       yield* makeRoomWorkspace,
       yield* ManagedProjectFolders,
       attachmentsDir,

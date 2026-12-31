@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as Effect from "effect/Effect";
 
+import { isChorus } from "../../lib/mobileBranding";
 import { runtime } from "../../lib/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
@@ -103,6 +104,6 @@ export const cloudAccountService = createCloudAccountService<ClerkInstance>({
   activate: ({ source, accountId, isAccountTransition }) => {
     activateCloudRelayAccount(accountId, clerkTokenReader(source));
     // Issued after cleanup so the sheet never lists the previous account's environments.
-    if (isAccountTransition) requestConnectOnboarding(accountId);
+    if (isAccountTransition && !isChorus) requestConnectOnboarding(accountId);
   },
 });

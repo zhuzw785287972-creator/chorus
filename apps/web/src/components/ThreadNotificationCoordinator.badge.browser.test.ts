@@ -1,3 +1,4 @@
+import { getMessages } from "gt-react";
 import type { AnyRouter } from "@tanstack/react-router";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
@@ -7,7 +8,10 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
-import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
+import {
+  RELEASED_COMPLETION_GRACE_MS,
+  roomNotificationFeed,
+} from "./ThreadNotificationCoordinator.logic";
 
 const state = vi.hoisted(() => ({
   mode: "notifications",
@@ -677,3 +681,56 @@ it.each(["macOS notification", "toast"])(
     else expect(TestNotification.sent[0]!.close).toHaveBeenCalledOnce();
   },
 );
+
+it("alerts once on public collaboration replies, links the right message, and drops read alerts", async () => {
+  await using app = setup();
+  const room = {
+    id: "qa",
+    projectId: "project",
+    title: "QA",
+    manager: "me",
+    worktreePath: null,
+    branch: null,
+    workspaceVersion: 0,
+    lastAt: null,
+    model: null,
+  };
+  const publish = (seq: number, lastAlert: "approval" | "reply" | null, unread = true) =>
+    registry.set(roomNotificationFeed, {
+      environmentId: EnvironmentId.make("one"),
+      room: "",
+      active: [],
+      rooms: [{ ...room, lastAlert, lastSeq: seq, unread }],
+    });
+  app.start();
+  publish(2, "reply");
+  state.shells.set("one", shell({ id: "collab-qa-work" }));
+  await vi.waitFor(() => expect(registry.get(roomNotificationFeed)?.rooms[0]?.lastSeq).toBe(2));
+  state.shells.set(
+    "one",
+    shell({
+      id: "collab-qa-work",
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:10:00.000Z" },
+    }),
+  );
+  publish(3, "reply");
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]!.options.body).toBe("QA");
+  expect(TestNotification.sent[0]!.title).toBe("Thread completed");
+  TestNotification.sent[0]!.dispatchEvent(new Event("click"));
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/collaboration",
+    search: { room: "qa", messageSeq: 3 },
+  });
+  state.onlyWhenNeeded = true;
+  app.changeSettings();
+  publish(4, "reply");
+  await getMessages();
+  expect(TestNotification.sent).toHaveLength(1);
+  publish(5, "approval");
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  expect(TestNotification.sent[1]!.title).toBe("Approval needed");
+  publish(5, "approval", false);
+  await vi.waitFor(() => expect(TestNotification.sent[1]!.close).toHaveBeenCalled());
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});

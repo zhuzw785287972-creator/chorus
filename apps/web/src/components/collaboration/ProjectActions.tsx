@@ -1,3 +1,7 @@
+import {
+  buildProjectGroups,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -9,6 +13,11 @@ import { createContext, use, useState, type MouseEvent, type ReactNode } from "r
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { editorLabelForPlatform } from "../../editorLabels";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useClientSettings } from "../../hooks/useSettings";
+import {
+  sortLogicalProjectsByRanks,
+  useProjectSortRanks,
+} from "../../hooks/useSidebarProjectGroups";
 import { useProjectGroupUpdate } from "../../hooks/useProjectGroupUpdate";
 import { useRemoveProjectMembers } from "../../hooks/useRemoveProjectMembers";
 import { readLocalApi } from "../../localApi";
@@ -41,8 +50,33 @@ export function ProjectList({
   const order = useUiStateStore((state) => state.projectOrder);
   const [expanded, setExpanded] = useState(false);
   const [dragged, setDragged] = useState<string | null>(null);
+  const settings = useClientSettings(selectProjectGroupingSettings);
+  const sort = useClientSettings((s) => s.sidebarProjectSortOrder);
+  const ranks = useProjectSortRanks(sort, "visible");
+  const messages = useMessages();
   const { active, archived } = projectSections(projects, order);
   const groups = [...active, ...archived];
+  // 分组只改变展示顺序，每个工作树独立保留菜单、权限和删除检查。
+  const renderSection = (items: SidebarProjectSnapshot[]) =>
+    buildProjectGroups(
+      {
+        projects: sortLogicalProjectsByRanks(items, ranks),
+        settings,
+      },
+      messages,
+    ).map((group) => {
+      if (group.members.length === 1) return children(group.representative);
+      return (
+        <section key={group.key} aria-label={group.label} className="min-w-0">
+          <div className="truncate px-2 pt-2 text-xs font-medium text-muted-foreground">
+            {group.label}
+          </div>
+          <div className="ml-2 border-l pl-1">
+            {group.members.map((member) => children(member.project))}
+          </div>
+        </section>
+      );
+    });
   const draggedProject = groups.find((p) => p.projectKey === dragged);
   const onDropProject = (target: SidebarProjectSnapshot) => {
     if (!draggedProject) return;
@@ -53,8 +87,15 @@ export function ProjectList({
   };
 
   return (
-    <ProjectDrag value={{ draggedProject, onDragProject: setDragged, onDropProject }}>
-      {active.map(children)}
+    <ProjectDrag
+      value={{
+        draggedProject,
+        onDragProject: sort === "manual" ? setDragged : undefined,
+        onDropProject,
+      }}
+    >
+      {renderSection(active.filter((p) => p.pinned))}
+      {renderSection(active.filter((p) => !p.pinned))}
       {archived.length > 0 && (
         <>
           <Button
@@ -68,7 +109,7 @@ export function ProjectList({
             {gt`已归档项目`} <span className="tabular-nums">{archived.length}</span>
             {expanded ? <ChevronDown /> : <ChevronRight />}
           </Button>
-          {expanded && archived.map(children)}
+          {expanded && renderSection(archived)}
         </>
       )}
     </ProjectDrag>
@@ -207,6 +248,7 @@ export function ProjectActions({
           variant="ghost-muted"
           size="icon-sm"
           aria-label={gt`${{ project: project.title }} 项目操作`}
+          aria-haspopup="menu"
           onClick={showMenu}
         >
           <Ellipsis />

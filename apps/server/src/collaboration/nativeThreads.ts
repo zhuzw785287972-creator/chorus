@@ -1,4 +1,5 @@
 import { briefAttachmentPrompt } from "./briefAttachments.ts";
+import { openReply } from "./liveReplies.ts";
 import { nativeFinalReply } from "./controls.ts";
 import { ManagedThread, clearPrompt, rememberPrompt } from "./managed.ts";
 import { json } from "./journal.ts";
@@ -8,6 +9,7 @@ import {
   CollaborationError,
   CollaborationReply,
   collaborationAccess,
+  collaborationTextOnly,
   workThreadPrefix,
   type Profile,
   type MessageAttachment,
@@ -41,6 +43,8 @@ export type Ask = (
     resumePrompt?: (previous: string) => string;
     limited: boolean;
     manager: boolean;
+    edit?: boolean;
+    published?: Effect.Effect<boolean>;
     started: (
       threadId: string,
       runId: string,
@@ -69,25 +73,31 @@ export const parseDecision = (text: string) => {
 export const makeValidator = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry;
   return Effect.fn("Collaboration.validateModel")(function* (model: ModelSelection) {
-    const instance = yield* registry.getInstance(model.instanceId);
-    if (!instance?.enabled) return yield* fail("指定 Agent 不可用或不支持只读协作。");
-    // 启动时原生目录先返回占位值，不能据此把排队消息判成“模型已下线”。
-    const { isAwaitingFirstCheck, awaitFirstCheck, refresh, getSnapshot } = instance.snapshot;
-    const snapshot = yield* isAwaitingFirstCheck && (yield* isAwaitingFirstCheck)
-      ? (awaitFirstCheck ?? Effect.void).pipe(
-          Effect.andThen(isAwaitingFirstCheck),
-          Effect.flatMap((pending) => (pending ? refresh : getSnapshot)),
-          Effect.timeoutOrElse({
-            duration: "12 seconds",
-            orElse: () => Effect.fail(fail("Agent 启动检测超时，请稍后重试。")),
-          }),
-        )
-      : getSnapshot;
+    const snapshot = yield* Effect.gen(function* () {
+      const current = registry.getInstance(model.instanceId, { waitForReconcile: true });
+      let instance = yield* current;
+      // 补齐登录路径时注册表会替换实例。旧探测被取消后只等新实例，不能再刷新旧进程。
+      while (instance?.enabled) {
+        const source = instance.snapshot;
+        if (!source.isAwaitingFirstCheck || !(yield* source.isAwaitingFirstCheck))
+          return yield* source.getSnapshot;
+        if (source.awaitFirstCheck) yield* source.awaitFirstCheck;
+        instance = yield* current;
+        if (!instance?.enabled || instance.snapshot !== source) continue;
+        return yield* (yield* source.isAwaitingFirstCheck) ? source.refresh : source.getSnapshot;
+      }
+      return yield* fail("指定 Agent 不可用或不支持只读协作。");
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: "12 seconds",
+        orElse: () => Effect.fail(fail("Agent 启动检测超时，请稍后重试。")),
+      }),
+    );
     const access = collaborationAccess(snapshot);
     if (!access) return yield* fail("指定 Agent 不可用或不支持只读协作。");
     if (!snapshot.models.some((m) => m.slug === model.model))
       return yield* fail("该 Agent 未提供模型 " + model.model + "，请在设置中重新选择。");
-    return access;
+    return { access, textOnly: collaborationTextOnly(snapshot) };
   });
 });
 // 复用的是原生会话中已经送达的上一条输入。无法确认连续性时照常发送全文。
@@ -162,17 +172,19 @@ export const makeNativeAsk = Effect.fn("Collaboration.makeNativeAsk")(function* 
         fresh,
         limited,
         manager,
+        edit,
+        published,
         started,
         resumePrompt,
       },
     ] = args;
     return yield* Effect.gen(function* () {
-      const access = yield* validate(modelSelection);
+      const { access, textOnly } = yield* validate(modelSelection);
       if (access === "brief") {
         if (!limited && !manager)
           return yield* fail("该 Agent 不能浏览整个项目。请明确指定所需文件，或仅提供文字说明。");
       }
-      const useSnapshot = access === "brief" && attachments.length > 0;
+      const useSnapshot = textOnly && attachments.length > 0;
       const turnPrompt = useSnapshot
         ? yield* briefAttachmentPrompt(attachmentsDir, room, attachments, prompt, sql)
         : prompt;
@@ -237,12 +249,19 @@ export const makeNativeAsk = Effect.fn("Collaboration.makeNativeAsk")(function* 
         yield* notify;
         return result.projection.messages.find((m) => m.id === messageId)?.runId;
       });
+      const reply = yield* openReply(execution, {
+        room,
+        threadId,
+        format: manager ? "reply" : edit ? "summary" : "text",
+        ...(published ? { published } : {}),
+      });
       const runId = binding
         ? (yield* threads
             .sendToThread({ ...base, ...message, mode: "queue" })
             .pipe(Effect.provideService(ManagedThread, threadId))).run.id
         : yield* start;
       if (!runId) return yield* fail("工作会话未返回运行编号，请查看原会话。");
+      reply.runId = runId;
       yield* started(threadId, runId, modelSelection);
       yield* notify;
       const result = yield* threads.waitForThread({ ...target, runId, timeoutMs: 600000 });
@@ -265,6 +284,7 @@ export const makeNativeAsk = Effect.fn("Collaboration.makeNativeAsk")(function* 
       if (!text) return yield* fail(person.name + " 没有返回总结，请查看工作会话。");
       return manager ? yield* parseDecision(text) : { reply: text, invitations: [] };
     }).pipe(
+      Effect.scoped,
       Effect.ensuring(Effect.sync(() => clearPrompt(execution))),
       Effect.mapError((error) =>
         isFailure(error)

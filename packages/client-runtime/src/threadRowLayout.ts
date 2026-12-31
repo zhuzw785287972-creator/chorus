@@ -86,6 +86,23 @@ export const MOBILE_DEFAULT_STORED_LAYOUT: DefaultStoredSidebarRowLayout = {
   keep: ["middle", "bottom"],
 };
 
+// 群聊的预览、保存和重置共用紧凑布局。显式选择两行时必须保存这个差异。
+export const CHORUS_MOBILE_ROW_LAYOUT: DefaultStoredSidebarRowLayout = {
+  top: ["projectIcon", "title:truncate", "time"],
+  middle: [],
+  bottom: [],
+  hidden: [
+    "projectName",
+    "environment:wide",
+    "branch:wide",
+    "agents",
+    "pullRequest",
+    "issues",
+    "subagents",
+    "terminals",
+  ],
+};
+
 export function resolveSidebarRowLayout(
   stored: StoredSidebarRowLayout,
   defaults: DefaultStoredSidebarRowLayout = DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,

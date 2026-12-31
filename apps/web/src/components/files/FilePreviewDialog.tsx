@@ -155,6 +155,10 @@ useRightPanelStore.subscribe((state, previous) => {
   }
 });
 
+export function useFilePreviewDialogOpen(ref: ScopedThreadRef | null) {
+  return useThreadOverlay(filePreviewDialogAtom, ref ? scopedThreadKey(ref) : null) !== null;
+}
+
 export function FilePreviewDialogHost(props: {
   readonly threadRef: ScopedThreadRef;
   readonly workspaceRoot: string | undefined;

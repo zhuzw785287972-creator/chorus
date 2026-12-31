@@ -291,6 +291,50 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("can wait for the replacement while a retired provider is unavailable", () =>
+    Effect.gen(function* () {
+      const retired = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const driver: typeof CodexDriver = {
+        ...CodexDriver,
+        create: (input) =>
+          Effect.gen(function* () {
+            if (input.config.binaryPath === "replacement") {
+              yield* Deferred.succeed(retired, undefined);
+              yield* Deferred.await(resume);
+            }
+            return yield* CodexDriver.create(input);
+          }),
+      };
+      const id = ProviderInstanceId.make("account-a");
+      const entry = { driver: CodexDriver.driverKind, enabled: false, config: makeCodexConfig({}) };
+      const { registry, mutator } = yield* makeProviderInstanceRegistry({
+        drivers: [driver],
+        configMap: { [id]: entry },
+      });
+      const previous = yield* registry.getInstance(id);
+      const changing = yield* Effect.forkChild(
+        mutator.reconcile({
+          [id]: { ...entry, config: makeCodexConfig({ binaryPath: "replacement" }) },
+        }),
+      );
+      yield* Deferred.await(retired);
+      expect(yield* registry.getInstance(id)).toBeUndefined();
+      const waiting = yield* Effect.forkChild(
+        registry.getInstance(id, { waitForReconcile: true }),
+        { startImmediately: true },
+      );
+      yield* Deferred.succeed(resume, undefined);
+      yield* Fiber.join(changing);
+      const replacement = yield* Fiber.join(waiting);
+      expect(replacement).toBeDefined();
+      expect(replacement).not.toBe(previous);
+      expect(replacement).toBe(yield* registry.getInstance(id));
+      yield* mutator.reconcile({});
+      expect(yield* registry.getInstance(id, { waitForReconcile: true })).toBeUndefined();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("keeps the live instance when only displayName changes", () =>
     Effect.gen(function* () {
       let closed = 0;

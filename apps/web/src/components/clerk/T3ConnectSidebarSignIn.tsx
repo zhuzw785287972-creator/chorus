@@ -2,6 +2,7 @@ import { UserButton, useAuth } from "@clerk/react";
 import { T, useMessages } from "gt-react";
 import { LogInIcon, RotateCwIcon } from "lucide-react";
 
+import { isChorus } from "../../branding";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerkLoadFailure";
@@ -77,7 +78,7 @@ function ConfiguredT3ConnectSidebarSignIn() {
         <SidebarMenuButton onClick={openAuthPrompt}>
           <LogInIcon />
           <span>
-            <T>Sign in to T3 Connect</T>
+            {isChorus ? <T>Sign in and connect your phone</T> : <T>Sign in to T3 Connect</T>}
           </span>
         </SidebarMenuButton>
       </SidebarMenuItem>

@@ -1,5 +1,11 @@
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { AgentScopeThreadId } from "@t3tools/shared/AgentScope";
+import {
+  collaborationReader,
+  type CollaborationReader,
+} from "@t3tools/provider-core/server/mcpSession";
 import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as Cache from "effect/Cache";
@@ -40,6 +46,40 @@ export function ompPromptUsage(usage: Usage): Usage {
     : usage;
 }
 
+const supportsSteering = Schema.is(
+  Schema.Struct({ steering: Schema.Struct({ supported: Schema.Literal(true) }) }),
+);
+const injected = Schema.is(
+  Schema.Struct({ outcome: Schema.Literal("injected"), queue: Schema.Literal("steering") }),
+);
+export const steerOmp = (
+  runtime: Pick<Runtime.AcpSessionRuntime["Service"], "request">,
+  sessionId: string,
+  text: string,
+) => {
+  const method = "_session/steering";
+  return runtime
+    .request(method, {
+      sessionId,
+      prompt: [{ type: "text", text }],
+      _meta: { steering: { queue: "steering" } },
+    })
+    .pipe(
+      Effect.flatMap((response) =>
+        injected(response)
+          ? Effect.undefined
+          : Effect.fail(
+              new Errors.AcpRequestError({
+                method,
+                code: -32603,
+                errorMessage: "OMP 未确认向当前运行追加消息。",
+                data: null,
+              }),
+            ),
+      ),
+    );
+};
+
 export const makeOmpCollaboration = Effect.fn("OmpCollaboration.make")(function* (
   instanceId: ProviderInstanceId,
   commandPath: string,
@@ -50,14 +90,15 @@ export const makeOmpCollaboration = Effect.fn("OmpCollaboration.make")(function*
   const unavailable = () =>
     new Errors.AcpSpawnError({ command: "omp", cause: new Error("OMP 本机隔离环境不可用。") });
   const detect = Effect.promise(() => detectLocalOmp(commandPath, home, environment));
-  // 探测与执行都只向原生 ACP 传递隔离进程，宿主目录、环境、MCP 和文件桥不进入会话。
+  // 探测与执行都只向原生 ACP 传递隔离进程，不继承宿主目录、环境、用户 MCP 和文件桥。
   const start = Effect.fn("OmpCollaboration.start")(function* (
     install: LocalOmp,
     input?: AcpAdapterRuntimeInput,
+    reader?: CollaborationReader,
   ) {
     const work = yield* fs.makeTempDirectoryScoped({ prefix: "t3-omp-" });
     const spawn = yield* Effect.tryPromise({
-      try: () => prepareLocalOmp(install, work),
+      try: () => prepareLocalOmp(install, work, reader?.port),
       catch: unavailable,
     });
     const context = yield* Layer.build(
@@ -69,7 +110,16 @@ export const makeOmpCollaboration = Effect.fn("OmpCollaboration.make")(function*
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
         mcpServers: [],
         acpMcpServers: [],
-        httpMcpServers: [],
+        httpMcpServers: reader
+          ? [
+              {
+                type: "http",
+                name: "chorus",
+                url: reader.endpoint,
+                headers: [{ name: "Authorization", value: reader.authorizationHeader }],
+              },
+            ]
+          : [],
         extraRoots: [],
         authenticateOnAuthRequired: false,
       }),
@@ -85,7 +135,12 @@ export const makeOmpCollaboration = Effect.fn("OmpCollaboration.make")(function*
         const started = yield* runtime.start();
         if (started.initializeResult.agentInfo?.name.toLowerCase() !== "omp") return;
         const result = acpRegistryProbeResult(instanceId, started);
-        return { ...result, models: result.models.filter((m) => install.models.has(m.id)) };
+        return {
+          ...result,
+          project: started.initializeResult.agentCapabilities?.mcpCapabilities?.http === true,
+          steering: supportsSteering(started.initializeResult._meta),
+          models: result.models.filter((m) => install.models.has(m.id)),
+        };
       }).pipe(
         Effect.scoped,
         Effect.catch((error) =>
@@ -114,6 +169,8 @@ export const makeOmpCollaboration = Effect.fn("OmpCollaboration.make")(function*
 
   const makeAdapter = Effect.gen(function* () {
     const sessions = yield* McpProviderSessions;
+    const capability = yield* probe;
+    const ready = capability && capability !== "login" ? capability : undefined;
     const adapter = yield* makeAcpAdapter({
       instanceId,
       environment: {},
@@ -124,34 +181,55 @@ export const makeOmpCollaboration = Effect.fn("OmpCollaboration.make")(function*
         reportsPromptContext: true,
         capabilities: {
           ...AcpProviderCapabilities,
-          turns: { ...AcpProviderCapabilities.turns, supportsSteeringByInterruptRestart: false },
+          tools: { ...AcpProviderCapabilities.tools, supportsMcpTools: ready?.project === true },
+          turns: {
+            ...AcpProviderCapabilities.turns,
+            supportsActiveSteering: ready?.steering === true,
+            activeSteeringAcceptsAttachments: false,
+            supportsSteeringByInterruptRestart: false,
+          },
         },
-        makeRuntime: (input) =>
-          detect.pipe(
-            Effect.flatMap((install) =>
-              install ? start(install, input) : Effect.fail(unavailable()),
-            ),
-            Effect.map((runtime): Runtime.AcpSessionRuntime["Service"] => ({
-              ...runtime,
-              prompt: (...args) =>
-                runtime
-                  .prompt(...args)
-                  .pipe(
-                    Effect.map((response) =>
-                      response.usage
-                        ? { ...response, usage: ompPromptUsage(response.usage) }
-                        : response,
-                    ),
+        ...(ready?.steering ? { steering: { send: steerOmp } } : {}),
+        makeRuntime: Effect.fn("OmpCollaboration.makeRuntime")(
+          function* (input: AcpAdapterRuntimeInput) {
+            const install = yield* detect;
+            const scope = yield* AgentScopeThreadId;
+            if (!install || !scope?.startsWith(workThreadPrefix)) return yield* unavailable();
+            const threadId = ThreadId.make(scope);
+            const reader = collaborationReader(
+              yield* sessions.read(threadId),
+              threadId,
+              instanceId,
+            );
+            if (!threadId.includes("-limited-") && (!reader || !ready?.project))
+              return yield* unavailable();
+            return yield* start(install, input, reader);
+          },
+          Effect.map((runtime): Runtime.AcpSessionRuntime["Service"] => ({
+            ...runtime,
+            // 切换或恢复会话时继续沿用本进程的隔离入口，不接收外部激活参数。
+            newSession: () => runtime.newSession(),
+            loadSession: (id) => runtime.loadSession(id),
+            resumeSession: (id) => runtime.resumeSession(id),
+            prompt: (...args) =>
+              runtime
+                .prompt(...args)
+                .pipe(
+                  Effect.map((response) =>
+                    response.usage
+                      ? { ...response, usage: ompPromptUsage(response.usage) }
+                      : response,
                   ),
-            })),
-            Effect.mapError(
-              () =>
-                new Errors.AcpSpawnError({
-                  command: "omp",
-                  cause: new Error("未能启动 OMP 隔离会话。"),
-                }),
-            ),
+                ),
+          })),
+          Effect.mapError(
+            () =>
+              new Errors.AcpSpawnError({
+                command: "omp",
+                cause: new Error("未能启动 OMP 隔离会话。"),
+              }),
           ),
+        ),
       },
     }).pipe(
       Effect.provideService(McpProviderSessions, {
@@ -164,14 +242,14 @@ export const makeOmpCollaboration = Effect.fn("OmpCollaboration.make")(function*
       openSession: (input: ProviderAdapterOpenSessionInput) => {
         if (
           !input.threadId.startsWith(workThreadPrefix) ||
-          !input.threadId.includes("-limited-") ||
+          (!input.threadId.includes("-limited-") && !ready?.project) ||
           input.runtimePolicy.approvalPolicy !== "never" ||
           !readOnly(input.runtimePolicy.sandboxPolicy)
         )
           return Effect.fail(
             new ProviderAdapterProtocolError({
               driver,
-              detail: "本机 OMP 只支持文字和指定文件的协作会话。",
+              detail: "本机 OMP 仅允许已验证的只读协作会话。",
             }),
           );
         return adapter.openSession(input);

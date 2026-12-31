@@ -34,15 +34,24 @@ export const makeProjectRelays = Effect.fn("ProjectRelays.make")(function* () {
       Effect.map((rows) => rows[0]!.seq),
     );
   const list = Effect.fn("ProjectRelays.list")(function* (room: string, plans: readonly Plan[]) {
-    const rows = yield* sql<Relay>`SELECT r.id AS room,r.origin,l.seq,l.target,l.kind
+    const rows =
+      yield* sql<Relay>`SELECT r.id AS room,r.origin,l.seq,l.target,l.kind,x.plan AS "resultOf",
+        count(agent.id) AS assigned, count(report.seq) AS reported
       FROM collaboration_rooms r
       JOIN projection_projects p ON p.project_id=r.project_id AND p.deleted_at IS NULL
       JOIN collaboration_messages m ON m.room=r.id
       JOIN collaboration_project_relays l ON l.target=m.seq
+      LEFT JOIN collaboration_executions x ON l.kind='reply' AND x.room=r.id AND x.result=l.target
+        AND x.mode='supervisor' AND x.state='ended' AND x.plan IS NOT NULL
       JOIN collaboration_rooms g ON g.id=r.origin AND g.deleted=0 AND g.manager=r.manager
       JOIN collaboration_messages shown ON shown.seq=l.seq AND shown.room=g.id AND l.seq>r.linked_after
+      LEFT JOIN collaboration_executions lead ON l.kind='routed' AND r.origin=${room}
+        AND lead.room=r.id AND lead.source=l.target AND lead.mode='supervisor' AND lead.person=r.manager
+      LEFT JOIN collaboration_executions agent ON agent.room=r.id AND agent.source=lead.result AND agent.parent=lead.id
+      LEFT JOIN collaboration_messages report ON agent.state='ended' AND report.seq=agent.result
+        AND report.room=r.id AND report.author=agent.person
       WHERE r.deleted=0 AND (r.origin=${room} OR r.id=${room})
-      ORDER BY l.seq`;
+      GROUP BY l.seq ORDER BY l.seq`;
     if (!plans.length) return rows;
     const byId = new Map(plans.map((p) => [p.seq, p]));
     return rows.map((r) => {
@@ -80,7 +89,7 @@ export const makeProjectRelays = Effect.fn("ProjectRelays.make")(function* () {
 
   const activity = Effect.fn("ProjectRelays.activity")(function* (
     origin: string,
-    brief: ReadonlySet<string>,
+    queueOnly: ReadonlySet<string>,
     processing: ReadonlyMap<string, number>,
   ) {
     const current = sql`FROM collaboration_rooms r
@@ -104,7 +113,7 @@ export const makeProjectRelays = Effect.fn("ProjectRelays.make")(function* () {
       linkedExecutions: runs.map(({ room, provider, stopping, ...execution }) => ({
         room,
         execution,
-        queueOnly: brief.has(provider),
+        queueOnly: queueOnly.has(provider),
         stopping: !!stopping,
       })),
     };

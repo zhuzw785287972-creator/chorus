@@ -9,7 +9,9 @@ import { useMessages, msg } from "gt-react";
 import { toastManager } from "../components/ui/toast";
 
 import { stackedThreadToast } from "../components/ui/toastHelpers";
-import { relayFailureReason } from "@t3tools/client-runtime/relay";
+import { managedRelaySessionAtom, relayFailureReason } from "@t3tools/client-runtime/relay";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { canAutoLinkComputer } from "./connectOnboarding";
 import { relayEnvironmentDiscovery } from "../state/relay";
 import {
   readEnvironmentCanConfigureRelay,
@@ -95,6 +97,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
     desired: CloudLinkDesiredState,
     /** This client is connected through the tunnel that `desired` removes. */
     throughTunnel = false,
+    signInAccount?: string,
   ): Promise<boolean> => {
     setOperationError(null);
     setTunnelLimit(null);
@@ -111,7 +114,16 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
         canConfigureRelay: () => readEnvironmentCanConfigureRelay(target.environmentId),
         readState: () => readCachedCloudLinkState(target),
         refreshState: cloudLinkState.refresh,
-        readClerkToken: () => getToken(resolveRelayClerkTokenOptions()),
+        readClerkToken: async () => {
+          const token = await getToken(resolveRelayClerkTokenOptions());
+          if (
+            signInAccount !== undefined &&
+            (appAtomRegistry.get(managedRelaySessionAtom)?.accountId !== signInAccount ||
+              !canAutoLinkComputer(readCachedCloudLinkState(target)))
+          )
+            return null;
+          return token;
+        },
         link: linkEnvironment,
         unlink: unlinkEnvironment,
         updatePreferences: updateEnvironmentPreferences,

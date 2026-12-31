@@ -26,6 +26,26 @@ export function isSettingsRoute(name: string): boolean {
   return name.startsWith("Settings") && !SETTINGS_MODAL_ROUTES.has(name);
 }
 
+// 从助理打开设置时保留其前面的会话栈，避免系统返回时跳回原生 Home。
+export function conversationSettings(routes: readonly { name: string; params?: object }[]) {
+  const index = routes.findLastIndex((route) => route.name === "Collaboration");
+  const params = routes[index]?.params as
+    | { panel?: string; environmentId?: string; room?: string }
+    | undefined;
+  if (
+    params?.panel !== "settings" ||
+    !params.environmentId ||
+    !routes.slice(index + 1).every((route) => isSettingsRoute(route.name))
+  )
+    return;
+  return {
+    index,
+    environmentId: params.environmentId,
+    room: params.room,
+    page: routes[index + 1]?.name,
+  };
+}
+
 /**
  * Settings is open while its `Settings` route is under the topmost workspace page and that
  * page is a Settings page. A Settings page pushed without it, such as a usage account opened

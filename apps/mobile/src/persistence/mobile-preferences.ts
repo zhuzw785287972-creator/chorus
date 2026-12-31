@@ -142,11 +142,13 @@ export interface Preferences {
   readonly pullRequestMergeMethod?: PullRequestMergeMethod;
   readonly liveActivitiesEnabled?: boolean;
   /** Push only approvals, questions and failures; finished turns stay quiet. */
+  readonly inAppNotificationsEnabled?: boolean;
   readonly notificationsOnlyWhenNeeded?: boolean;
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
   readonly themeMode?: MobileThemeMode;
+  readonly reduceMotion?: boolean;
   readonly androidNavigationStyle?: AndroidNavigationStyle;
   readonly baseFontSize?: number;
   readonly fontId?: MobileFontId;
@@ -178,7 +180,8 @@ export interface Preferences {
   readonly streamingHapticsEnabled?: boolean;
   /** Unset means on: attached images scale down to 2000px on the longest edge unless turned off. */
   readonly resizeImageAttachments?: boolean;
-  /** The client `language` setting: a locale code or "system". Unset means English. */
+  readonly showSkillsInSlashMenu?: boolean;
+  /** The client `language` setting: a locale code or "system". Unset uses the app's default. */
   readonly language?: string;
   readonly microphones?: ReadonlyArray<MicrophoneEntry>;
   readonly dictationEnabled?: boolean;
@@ -276,11 +279,13 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     pullRequestNewestFirst?: boolean;
     pullRequestMergeMethod?: PullRequestMergeMethod;
     liveActivitiesEnabled?: boolean;
+    inAppNotificationsEnabled?: boolean;
     notificationsOnlyWhenNeeded?: boolean;
     themeId?: MobileThemeId;
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
     themeMode?: MobileThemeMode;
+    reduceMotion?: boolean;
     androidNavigationStyle?: AndroidNavigationStyle;
     baseFontSize?: number;
     fontId?: MobileFontId;
@@ -305,6 +310,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     reviewDefaultSection?: ReviewDefaultSection;
     streamingHapticsEnabled?: boolean;
     resizeImageAttachments?: boolean;
+    showSkillsInSlashMenu?: boolean;
     language?: string;
     microphones?: ReadonlyArray<MicrophoneEntry>;
     dictationEnabled?: boolean;
@@ -378,6 +384,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.liveActivitiesEnabled === "boolean") {
     preferences.liveActivitiesEnabled = parsed.liveActivitiesEnabled;
   }
+  if (typeof parsed.inAppNotificationsEnabled === "boolean") {
+    preferences.inAppNotificationsEnabled = parsed.inAppNotificationsEnabled;
+  }
   if (typeof parsed.notificationsOnlyWhenNeeded === "boolean") {
     preferences.notificationsOnlyWhenNeeded = parsed.notificationsOnlyWhenNeeded;
   }
@@ -406,6 +415,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   ) {
     preferences.themeMode = parsed.themeMode;
   }
+  if (typeof parsed.reduceMotion === "boolean") preferences.reduceMotion = parsed.reduceMotion;
   if (parsed.androidNavigationStyle === "one-ui" || parsed.androidNavigationStyle === "material") {
     preferences.androidNavigationStyle = parsed.androidNavigationStyle;
   }
@@ -483,6 +493,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.streamingHapticsEnabled === "boolean") {
     preferences.streamingHapticsEnabled = parsed.streamingHapticsEnabled;
   }
+  if (typeof parsed.showSkillsInSlashMenu === "boolean")
+    preferences.showSkillsInSlashMenu = parsed.showSkillsInSlashMenu;
   if (typeof parsed.resizeImageAttachments === "boolean") {
     preferences.resizeImageAttachments = parsed.resizeImageAttachments;
   }

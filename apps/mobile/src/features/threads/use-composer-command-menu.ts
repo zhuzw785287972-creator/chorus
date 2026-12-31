@@ -326,6 +326,8 @@ export function useComposerCommandMenu({
   draftMessage,
   ownerKey,
   environmentId,
+  searchThreads = true,
+  showSkillsInSlashMenu = true,
   threadShells = EMPTY_THREAD_SHELLS,
   projects = EMPTY_PROJECTS,
   environments = EMPTY_ENVIRONMENTS,
@@ -354,6 +356,8 @@ export function useComposerCommandMenu({
   readonly draftMessage: string;
   readonly ownerKey: string | null;
   readonly environmentId: EnvironmentId | null;
+  readonly searchThreads?: boolean;
+  readonly showSkillsInSlashMenu?: boolean;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
   readonly projects?: ReadonlyArray<ComposerProjectCandidate>;
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
@@ -478,7 +482,9 @@ export function useComposerCommandMenu({
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   const threadSearch = useThreadSearch(
-    trigger?.kind === "path" && environmentId ? [environmentId, ...linkedEnvironments.keys()] : [],
+    searchThreads && trigger?.kind === "path" && environmentId
+      ? [environmentId, ...linkedEnvironments.keys()]
+      : [],
     pathQuery,
     { titlesOnly: true },
   );
@@ -517,7 +523,7 @@ export function useComposerCommandMenu({
 
     if (trigger.kind === "slash-command") {
       const q = trigger.query.toLowerCase();
-      const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
+      const visibleSkills = getProviderSkillsForSlashMenu(skills, showSkillsInSlashMenu);
       const commandItems = buildComposerSlashCommandItems(
         {
           query: q,
@@ -535,8 +541,9 @@ export function useComposerCommandMenu({
                 ...selectedProviderStatus,
                 slashCommands: getProviderSlashCommandsForSlashMenu(
                   resolveProviderSlashCommandsForCwd(selectedProviderStatus, projectCwd),
-                  visibleSkills,
+                  showSkillsInSlashMenu ? visibleSkills : skills,
                   selectedProviderStatus.driver,
+                  showSkillsInSlashMenu,
                 ),
               }
             : null,

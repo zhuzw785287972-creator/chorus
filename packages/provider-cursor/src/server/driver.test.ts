@@ -70,35 +70,41 @@ const layerTest = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
 );
 
 it.layer(layerTest)("CursorDriver", (it) => {
-  it.effect("probes local Grok once after startup and keeps collaboration brief-only", () =>
-    Effect.gen(function* () {
-      const host = yield* ProviderHost;
-      const ready = yield* Deferred.make<void>();
-      const read = vi.spyOn(LocalGrok, "readGrok").mockResolvedValue({
-        exe: "/fixture/grok",
-        config: "/fixture/config.toml",
-        stamp: "test",
-        models: new Map([["test-model", "127.0.0.1:8000"]]),
-      });
-      yield* Effect.addFinalizer(() => Effect.sync(() => read.mockRestore()));
-      const { snapshot } = yield* CursorDriver.create({
-        instanceId: ProviderInstanceId.make(localGrokId),
-        displayName: undefined,
-        enabled: true,
-        environment: [],
-        config: CursorDriver.defaultConfig(),
-      }).pipe(
-        Effect.provideService(ProviderHost, { ...host, awaitServerReady: Deferred.await(ready) }),
-      );
-      expect(read).not.toHaveBeenCalled();
-      expect((yield* snapshot.getSnapshot).models).toEqual([]);
-      yield* Deferred.succeed(ready, undefined);
-      yield* snapshot.awaitFirstCheck!;
-      const checked = yield* snapshot.getSnapshot;
-      expect(read).toHaveBeenCalledTimes(1);
-      expect(checked.collaborationAccess).toBe("brief");
-      expect(checked.models.map((model) => model.slug)).toEqual(["test-model"]);
-    }),
+  it.effect(
+    "probes local Grok once after startup and advertises project reads separately from steering",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* ProviderHost;
+        const ready = yield* Deferred.make<void>();
+        const read = vi.spyOn(LocalGrok, "readGrok").mockResolvedValue({
+          exe: "/fixture/grok",
+          config: "/fixture/config.toml",
+          stamp: "test",
+          models: new Map([["test-model", { backend: "localhost:8000", efforts: [] }]]),
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => read.mockRestore()));
+        const { snapshot } = yield* CursorDriver.create({
+          instanceId: ProviderInstanceId.make(localGrokId),
+          displayName: undefined,
+          enabled: true,
+          environment: [],
+          config: CursorDriver.defaultConfig(),
+        }).pipe(
+          Effect.provideService(ProviderHost, { ...host, awaitServerReady: Deferred.await(ready) }),
+        );
+        expect(read).not.toHaveBeenCalled();
+        expect((yield* snapshot.getSnapshot).models).toEqual([]);
+        yield* Deferred.succeed(ready, undefined);
+        yield* snapshot.awaitFirstCheck!;
+        const checked = yield* snapshot.getSnapshot;
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(checked.collaborationAccess).toBe("project");
+        expect(checked.collaborationFeatures).toEqual({
+          textAttachmentsOnly: true,
+          steering: false,
+        });
+        expect(checked.models.map((model) => model.slug)).toEqual(["test-model"]);
+      }),
   );
 
   it.effect(

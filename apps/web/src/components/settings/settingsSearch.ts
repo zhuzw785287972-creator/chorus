@@ -1,4 +1,4 @@
-import { HOSTED_APP_CHANNEL } from "~/branding";
+import { HOSTED_APP_CHANNEL, isChorus } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -62,6 +62,7 @@ export interface SettingsSearchItem {
   readonly searchTerms?: ReadonlyArray<string | Msg>;
   readonly scope?: SettingsSearchScope;
   readonly desktopOnly?: boolean;
+  readonly upstreamOnly?: boolean;
   readonly macOnly?: boolean;
   readonly nonMacOnly?: boolean;
   readonly windowsOnly?: boolean;
@@ -650,6 +651,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "guest-links",
+    cloudOnly: isChorus,
     title: msg("Guest links"),
     to: "/settings/labs",
     scope: "environment-defaults",
@@ -920,6 +922,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "host-request-notifications",
+    cloudOnly: true,
     title: msg("T3 Connect join requests"),
     to: "/settings/general",
     desktopOnly: true,
@@ -933,6 +936,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "telemetry",
+    upstreamOnly: isElectron,
     title: msg("Telemetry"),
     to: "/settings/general",
     searchTerms: [
@@ -1213,10 +1217,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "app-version",
     title: msg("Version"),
     to: "/settings/about",
-    searchTerms: [msg("about check for updates download install upgrade release")],
+    searchTerms: isChorus ? [] : [msg("about check for updates download install upgrade release")],
   },
   {
     id: "update-track",
+    upstreamOnly: true,
     title: msg("Update track"),
     to: "/settings/about",
     searchTerms: [msg("release channel stable latest nightly prerelease")],
@@ -1224,6 +1229,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "cli-command",
+    upstreamOnly: true,
     title: msg("t3 command"),
     to: "/settings/about",
     searchTerms: [msg("cli terminal shell path install command line")],
@@ -1231,12 +1237,14 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "mobile-app",
+    upstreamOnly: true,
     title: msg("Mobile app"),
     to: "/settings/about",
     searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
   },
   {
     id: "welcome-page",
+    upstreamOnly: true,
     title: msg("Welcome page"),
     to: "/settings/about",
     primaryEnvironmentOnly: true,
@@ -1244,6 +1252,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "privacy-policy",
+    upstreamOnly: true,
     title: msg("Privacy policy"),
     to: "/settings/about",
     searchTerms: [msg("Legal"), msg("telemetry analytics usage data tracking legal opt out")],
@@ -1806,7 +1815,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
-    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
+    searchTerms: [
+      isChorus
+        ? msg("add pair backend host code ssh config agent tunnel saved")
+        : msg("add pair backend host code ssh config agent tunnel saved t3 connect"),
+    ],
   },
   {
     id: "load-balancing",
@@ -2028,6 +2041,7 @@ export function settingsForThisPlatform(
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;
   return items.filter(
     (item) =>
+      (!isChorus || !item.upstreamOnly) &&
       (isElectron || item.desktopOnly !== true) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&

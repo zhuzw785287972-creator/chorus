@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/secret-request";
 import * as Atom from "effect/reactivity/Atom";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
+import { isChorus, mobileProduct } from "../../lib/mobileBranding";
 import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -2921,7 +2922,7 @@ function renderFeedEntry(
         >
           {presentation.attribution === "t3code" ? (
             <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
-              {m(msg("Sent by T3 Code"))}
+              {m(msg`Sent by ${{ product: mobileProduct }}`)}
             </Text>
           ) : null}
           {presentation.guestName !== undefined ? (
@@ -2974,7 +2975,10 @@ function renderFeedEntry(
           ) : null}
           {hasBubble ? (
             <View
-              className="min-w-0 rounded-[20px]"
+              className={cn(
+                "min-w-0 rounded-[20px]",
+                isChorus && presentation.attribution !== "guest" && "rounded-tr-none",
+              )}
               style={{
                 backgroundColor: voiceOnly ? undefined : userBubbleColor,
                 maxWidth: props.duoColumns ? "85%" : props.userBubbleMaxWidth,

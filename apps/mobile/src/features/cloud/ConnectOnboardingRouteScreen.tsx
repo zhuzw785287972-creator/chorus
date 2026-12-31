@@ -1,3 +1,4 @@
+import { MOBILE_SHAPE } from "../../lib/designTokens";
 import { useGT } from "gt-react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { Button } from "../../components/ui/Button";
@@ -96,7 +97,11 @@ function ConfiguredConnectOnboardingRouteScreen() {
             showHeader={false}
           />
         ) : (
-          <View collapsable={false} className="rounded-[24px] bg-grouped-card p-5">
+          <View
+            collapsable={false}
+            style={{ borderRadius: MOBILE_SHAPE.card }}
+            className="bg-grouped-card p-5"
+          >
             <Text className="text-sm leading-normal text-foreground-muted">
               {gt`Sign in to your T3 account to set up ${{ product: "T3 Connect" }}.`}
             </Text>
@@ -105,7 +110,11 @@ function ConfiguredConnectOnboardingRouteScreen() {
 
         {isSignedIn && connectionTracesAvailable ? (
           <View collapsable={false} className="gap-2">
-            <View collapsable={false} className="overflow-hidden rounded-[24px] bg-grouped-card">
+            <View
+              collapsable={false}
+              style={{ borderRadius: MOBILE_SHAPE.card }}
+              className="overflow-hidden bg-grouped-card"
+            >
               <ConnectionTracesSwitch />
             </View>
             <Text className="px-2 text-sm leading-normal text-foreground-muted">

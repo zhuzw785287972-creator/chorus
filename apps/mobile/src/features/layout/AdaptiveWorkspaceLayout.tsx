@@ -298,10 +298,14 @@ function AdaptiveWorkspaceLayoutContent(
     workspaceUsesColumns(state.selectedTab),
   );
   // Settings and Usage occupy the workspace rather than a list/detail pair.
-  const androidSettingsOpen = useAndroidWorkspaceRoot()?.settingsOpen ?? false;
+  const androidRoot = useAndroidWorkspaceRoot();
+  const androidSettingsOpen = androidRoot?.settingsOpen ?? false;
   const safeAreaInsets = useSafeAreaInsets();
+  // 协作页在自己的导航栈内切换会话、设置和工作分栏。
+  const conversation = props.workspaceRouteName === "Collaboration" || !!androidRoot?.chatSettings;
   const workspacePage =
-    Platform.OS === "android" && (androidSettingsOpen || selectedTabUsesColumns === false);
+    conversation ||
+    (Platform.OS === "android" && (androidSettingsOpen || selectedTabUsesColumns === false));
   const navigation = useNavigation();
   const [primarySidebarPreferredVisible, setPrimarySidebarPreferredVisible] = useState(true);
   const [fileInspectorPreferredVisible, setFileInspectorPreferredVisible] = useState(true);
@@ -359,7 +363,7 @@ function AdaptiveWorkspaceLayoutContent(
     baseLayout.variant === "medium" &&
     (nativeWorkspace || (!primarySidebarPinned && !workspacePage));
   const shouldRenderNavigationRail =
-    Platform.OS === "android" && baseLayout.usesSplitView && !floatingTabsEnabled;
+    Platform.OS === "android" && baseLayout.usesSplitView && !floatingTabsEnabled && !conversation;
   const enabledTabs = useEnabledNavigationTabs();
   const { scale, fabSize } = useAndroidControlSizing();
   const floatingTabs = floatingTabsMetrics(enabledTabs.length + 1, scale, fabSize);
@@ -399,7 +403,7 @@ function AdaptiveWorkspaceLayoutContent(
   // The rail keeps its room even while the sidebar floats; only the list pane overlays the page.
   const width = viewportWidth - navigationRailWidth;
   // The sidebar stays mounted under a workspace page, so its list is ready on the way back.
-  const shouldRenderPrimarySidebar = layout.usesSplitView;
+  const shouldRenderPrimarySidebar = layout.usesSplitView && !conversation;
   const fileInspector = useMemo(
     () =>
       deriveFileInspectorPaneLayout({
@@ -918,6 +922,8 @@ function AdaptiveWorkspaceLayoutContent(
   );
   // Android can resize the native row before React removes its split panes on a fold.
   const androidSplit = Platform.OS === "android" && layout.usesSplitView;
+  const showWorkspaceTabs =
+    !conversation && (compactAndroidSettings || (layout.usesSplitView && workspacePage));
   // In the strip the column itself slides with the sidebar: Android only delivers touches inside a
   // parent's bounds, so content may not slide out of its column. Every branch sets every key:
   // Reanimated keeps a key a branch drops, so a fold mid-slide would leave the column shifted.
@@ -1126,12 +1132,10 @@ function AdaptiveWorkspaceLayoutContent(
                 }
               >
                 <AndroidHomeFabLayout
-                  disabled={!(compactAndroidSettings || (layout.usesSplitView && workspacePage))}
+                  disabled={!showWorkspaceTabs}
                   sidebar={layout.usesSplitView}
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
-                  reserveSafeAreaBottom={
-                    compactAndroidSettings || (layout.usesSplitView && workspacePage)
-                  }
+                  reserveSafeAreaBottom={showWorkspaceTabs}
                   onStartNewTask={handleStartNewTask}
                 >
                   <View className="flex-1">
@@ -1141,8 +1145,7 @@ function AdaptiveWorkspaceLayoutContent(
                   </View>
                 </AndroidHomeFabLayout>
               </SafeAreaInsetsContext>
-              {floatingTabsEnabled &&
-              (compactAndroidSettings || (layout.usesSplitView && workspacePage)) ? (
+              {floatingTabsEnabled && showWorkspaceTabs ? (
                 <FloatingWorkspaceTabs
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
                   fillWidth={compactAndroidSettings}

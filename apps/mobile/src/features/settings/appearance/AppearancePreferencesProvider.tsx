@@ -28,6 +28,7 @@ import {
   type MobileMonoFontId,
 } from "../../../lib/fontFamilies";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { ReducedMotionConfig, ReduceMotion } from "react-native-reanimated";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import type { Preferences } from "../../../persistence/mobile-preferences";
@@ -391,7 +392,10 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   return (
     <AppearancePreferencesContext.Provider value={value}>
       <ScopedTheme theme={activeThemeName}>
-        <ScopedVariables variables={themeVariables}>{props.children}</ScopedVariables>
+        <ScopedVariables variables={themeVariables}>
+          {storedPreferences?.reduceMotion && <ReducedMotionConfig mode={ReduceMotion.Always} />}
+          {props.children}
+        </ScopedVariables>
       </ScopedTheme>
     </AppearancePreferencesContext.Provider>
   );

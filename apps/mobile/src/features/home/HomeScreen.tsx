@@ -137,6 +137,8 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { isChorus } from "../../lib/mobileBranding";
+import { CollaborationEntry } from "../collaboration/CollaborationEntry";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
@@ -996,6 +998,14 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
+  const collaborationEntry =
+    !props.searchActive && props.environments.length > 0 ? (
+      <CollaborationEntry
+        environments={props.environments}
+        selected={props.selectedEnvironmentId}
+      />
+    ) : null;
+
   if (!hasAnyThreads) {
     return (
       <View className={containerClassName}>
@@ -1015,9 +1025,17 @@ export function HomeScreen(props: HomeScreenProps) {
               }}
             >
               <View className="w-full max-w-[430px]">
+                {collaborationEntry}
                 <EmptyState
                   title={emptyState.title}
-                  detail={emptyState.detail}
+                  detail={
+                    isChorus &&
+                    props.catalogState.hasReadyEnvironment &&
+                    !emptyState.loading &&
+                    props.projects.length
+                      ? gt`Start with a question or choose a project.`
+                      : emptyState.detail
+                  }
                   actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
                   onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
                   action={
@@ -1053,6 +1071,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const listHeader = (
     <>
       {topSpacer}
+      {collaborationEntry}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}

@@ -6,6 +6,7 @@ import {
   ChartNoAxesColumnIcon,
   SettingsIcon,
   GiftIcon,
+  Ellipsis,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
@@ -36,6 +37,7 @@ import {
 } from "../SidebarStageBackdrop";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuTrigger, MenuPopup } from "../ui/menu";
 import {
   SidebarFooter,
   SidebarMenu,
@@ -233,11 +235,20 @@ function SidebarUtilityItem({
   icon,
   label,
   onClick,
+  inMenu,
 }: {
   icon: ReactNode;
   label: string;
   onClick: () => void;
+  inMenu?: boolean;
 }) {
+  if (inMenu)
+    return (
+      <MenuItem onClick={onClick}>
+        {icon}
+        {label}
+      </MenuItem>
+    );
   return (
     // Shrinks only when the footer row runs out of room.
     <SidebarMenuItem className="min-w-0 *:max-w-full">
@@ -253,7 +264,7 @@ function SidebarUtilityItem({
   );
 }
 
-const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+const SidebarUtilityMenu = memo(function SidebarUtilityMenu({ leading }: { leading?: ReactNode }) {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
@@ -304,9 +315,68 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigateToMainApp();
   };
 
+  const utilities = (
+    <>
+      {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+        <SidebarUtilityItem
+          inMenu={!!leading}
+          icon={<PullRequestGlyph.pullRequest />}
+          label={gt`Pull requests`}
+          onClick={handlePullRequestsClick}
+        />
+      ) : null}
+      {issuesSupported && !hiddenEntries.includes("issues") ? (
+        <SidebarUtilityItem
+          inMenu={!!leading}
+          icon={<IssueGlyph.issue />}
+          label={gt({ context: "sidebar link to the list of issues" })`Issues`}
+          onClick={handleIssuesClick}
+        />
+      ) : null}
+      {!hiddenEntries.includes("usage") ? (
+        <SidebarUtilityItem
+          inMenu={!!leading}
+          icon={<ChartNoAxesColumnIcon />}
+          label={gt`Usage`}
+          onClick={handleUsageClick}
+        />
+      ) : null}
+      <SidebarUtilityItem
+        inMenu={!!leading}
+        icon={
+          <>
+            <GiftIcon />
+            {isWrappedUnopened ? (
+              <span
+                aria-hidden
+                className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+              />
+            ) : null}
+          </>
+        }
+        label={gt`Wrapped 2026`}
+        onClick={handleWrappedClick}
+      />
+    </>
+  );
   return (
     // Keep room for undo and updates at the minimum sidebar width.
     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+      {!isOnUtilityPage && leading && (
+        <>
+          <SidebarMenuItem className="min-w-0 flex-1">{leading}</SidebarMenuItem>
+          <SidebarMenuItem>
+            <Menu>
+              <MenuTrigger render={<SidebarMenuButton aria-label={gt`更多工具`} size="icon" />}>
+                <Ellipsis />
+              </MenuTrigger>
+              <MenuPopup align="end" side="top">
+                {utilities}
+              </MenuPopup>
+            </Menu>
+          </SidebarMenuItem>
+        </>
+      )}
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -333,42 +403,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt`Settings`}
             onClick={handleSettingsClick}
           />
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
-            <SidebarUtilityItem
-              icon={<PullRequestGlyph.pullRequest />}
-              label={gt`Pull requests`}
-              onClick={handlePullRequestsClick}
-            />
-          ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
-            <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              onClick={handleIssuesClick}
-            />
-          ) : null}
-          {!hiddenEntries.includes("usage") ? (
-            <SidebarUtilityItem
-              icon={<ChartNoAxesColumnIcon />}
-              label={gt`Usage`}
-              onClick={handleUsageClick}
-            />
-          ) : null}
-          <SidebarUtilityItem
-            icon={
-              <>
-                <GiftIcon />
-                {isWrappedUnopened ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Wrapped 2026`}
-            onClick={handleWrappedClick}
-          />
+          {!leading && utilities}
         </>
       )}
       <SidebarThreadUndoNotice />
@@ -380,8 +415,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron,
+  leading,
 }: {
   isElectron: boolean;
+  leading?: ReactNode;
 }) {
   return (
     <SidebarFooter className="@container">
@@ -391,7 +428,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarUpdateArchitectureWarning />
       </div>
       <div className={cn(isElectron && "drag-region")}>
-        <SidebarUtilityMenu />
+        <SidebarUtilityMenu leading={leading} />
       </div>
     </SidebarFooter>
   );

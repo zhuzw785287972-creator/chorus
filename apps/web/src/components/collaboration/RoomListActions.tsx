@@ -1,4 +1,5 @@
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { recentGlobalChat } from "@t3tools/client-runtime/collaboration-chat";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { CollaborationCommand } from "@t3tools/contracts/collaboration";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
@@ -16,6 +17,7 @@ import {
   AutocompleteList,
   AutocompletePopup,
 } from "../ui/autocomplete";
+import { Ellipsis } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -27,12 +29,16 @@ import { roomView, unusedRoom, type Room } from "./roomSections";
 type Organize = Extract<CollaborationCommand, { kind: "organize" }>;
 type Action = Organize["action"];
 type MenuId = Action | "copy" | "select" | "ungroup" | "wake" | `snooze:${string}`;
-type Edit = { action: "rename" | "group" | "delete"; rooms: Room[]; emptyOnly?: boolean };
+type Edit = { action: "rename" | "group" | "delete" | "purge"; rooms: Room[]; emptyOnly?: boolean };
 
-export function useRoomActions(state: RoomListState, setSelection: (ids: string[] | null) => void) {
+export function useRoomActions(
+  state: RoomListState,
+  setSelection?: (ids: string[] | null) => void,
+) {
   const gt = useGT();
   const messages = useMessages();
-  const { timestampFormat } = usePrimarySettings();
+  const { timestampFormat, confirmThreadArchive, confirmThreadUnpin, confirmThreadDelete } =
+    usePrimarySettings();
   const { send, data, room, selectRoom, environmentId, operate, draftRef } = state;
   const [edit, setEdit] = useState<Edit | null>(null);
   const { copyToClipboard } = useCopyToClipboard({
@@ -62,10 +68,51 @@ export function useRoomActions(state: RoomListState, setSelection: (ids: string[
     )
       return;
     setEdit(null);
-    setSelection(null);
-    if ((action === "archive" || action === "delete") && ids.includes(room)) selectRoom("");
+    setSelection?.(null);
+    if ((action === "archive" || action === "delete" || action === "purge") && ids.includes(room))
+      selectRoom("");
   };
 
+  const pick = async <T extends string>(event: MouseEvent, menu: ContextMenuItem<T>[]) => {
+    const api = readLocalApi();
+    if (!menu.length || !api) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position =
+      event.type === "contextmenu"
+        ? { x: event.clientX, y: event.clientY }
+        : { x: rect.left, y: rect.bottom };
+    const source = contextMenuSourceOf(event);
+    const result = await settlePromise(() => api.contextMenu.show(menu, position, source));
+    if (result._tag === "Failure") {
+      toastManager.add({ type: "error", title: gt`打开会话操作失败` });
+      return;
+    }
+    return result.value;
+  };
+  const showDraftMenu = async (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const api = readLocalApi();
+    const draft = draftRef.current[""];
+    if (!api || !operate || draft?.submitting) return;
+    const choice = await pick(event, [
+      { id: "edit", label: gt`继续编辑` },
+      { id: "discard", label: gt`丢弃草稿…`, destructive: true, icon: "trash" },
+    ]);
+    if (choice === "edit") selectRoom("");
+    if (choice !== "discard") return;
+    const result = await settlePromise(() =>
+      api.dialogs.confirm(gt`确定丢弃这份草稿？同步的文字和本机草稿附件将被移除，无法恢复。`),
+    );
+    if (result._tag !== "Success" || !result.value) return;
+    if (draftRef.current[""] !== draft) {
+      toastManager.add({ type: "warning", title: gt`草稿已变化，请重新确认。` });
+      return;
+    }
+    state.draftActionRef.current?.(false);
+    const recent = recentGlobalChat(data.rooms);
+    if (!room && recent) selectRoom(recent.id);
+  };
   const showMenu = async (event: MouseEvent, rooms: Room[]) => {
     event.preventDefault();
     event.stopPropagation();
@@ -119,28 +166,19 @@ export function useRoomActions(state: RoomListState, setSelection: (ids: string[
         separatorBefore: menu.length > 0,
       });
     if (operate) {
-      if (single) menu.push({ id: "select", label: gt`多选` });
+      if (single && setSelection) menu.push({ id: "select", label: gt`多选` });
       menu.push(
         live
           ? { id: "archive", label: gt`归档`, icon: "archive", separatorBefore: true }
           : { id: "restore", label: gt`恢复会话`, icon: "archive-restore" },
       );
-      if (!deleted)
-        menu.push({ id: "delete", label: gt`移至回收站…`, destructive: true, icon: "trash" });
+      menu.push(
+        deleted
+          ? { id: "purge", label: gt`永久删除…`, destructive: true, icon: "trash" }
+          : { id: "delete", label: gt`移至回收站…`, destructive: true, icon: "trash" },
+      );
     }
-    if (!menu.length) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const position =
-      event.type === "contextmenu"
-        ? { x: event.clientX, y: event.clientY }
-        : { x: rect.left, y: rect.bottom };
-    const source = contextMenuSourceOf(event);
-    const result = await settlePromise(() => api.contextMenu.show(menu, position, source));
-    if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`打开会话操作失败` });
-      return;
-    }
-    const chosen = result.value;
+    const chosen = await pick(event, menu);
     if (!chosen) return;
     if (chosen.startsWith("snooze:")) {
       const choice =
@@ -164,11 +202,35 @@ export function useRoomActions(state: RoomListState, setSelection: (ids: string[
         break;
       }
       case "select":
-        setSelection(rooms.map((r) => r.id));
+        setSelection?.(rooms.map((r) => r.id));
         break;
+      case "archive":
+      case "unpin": {
+        if (chosen === "archive" ? confirmThreadArchive : confirmThreadUnpin) {
+          const count = rooms.length;
+          const title = first.title;
+          const question =
+            chosen === "archive"
+              ? single
+                ? gt`确定归档「${{ title }}」？`
+                : gt`确定归档选中的 ${{ count }} 个会话？`
+              : single
+                ? gt`确定取消置顶「${{ title }}」？`
+                : gt`确定取消置顶选中的 ${{ count }} 个会话？`;
+          const answer = await settlePromise(() => api.dialogs.confirm(question));
+          if (answer._tag === "Failure" || !answer.value) return;
+        }
+        await apply(rooms, chosen);
+        break;
+      }
       case "group":
       case "rename":
+      case "purge":
       case "delete":
+        if (chosen === "delete" && !confirmThreadDelete) {
+          await apply(rooms, chosen);
+          break;
+        }
         setEdit({ action: chosen, rooms });
         break;
       case "ungroup":
@@ -194,7 +256,8 @@ export function useRoomActions(state: RoomListState, setSelection: (ids: string[
       save={(value) => apply(edit.rooms, edit.action, value, edit.emptyOnly)}
     />
   ) : null;
-  return { showMenu, clean, dialog, apply };
+  const confirmPurge = (room: Room) => setEdit({ action: "purge", rooms: [room] });
+  return { showMenu, showDraftMenu, clean, dialog, apply, confirmPurge };
 }
 
 function RoomEdit({
@@ -210,14 +273,17 @@ function RoomEdit({
 }) {
   const gt = useGT();
   const { action, rooms, emptyOnly } = edit;
-  const remove = action === "delete";
-  const title = remove
-    ? emptyOnly
-      ? gt`清理空白会话`
-      : gt`移至回收站`
-    : action === "rename"
-      ? gt`重命名会话`
-      : gt`移至分组`;
+  const purge = action === "purge";
+  const remove = action === "delete" || purge;
+  const title = purge
+    ? gt`永久删除会话`
+    : remove
+      ? emptyOnly
+        ? gt`清理空白会话`
+        : gt`移至回收站`
+      : action === "rename"
+        ? gt`重命名会话`
+        : gt`移至分组`;
   const [value, setValue] = useState(action === "rename" ? (rooms[0]?.title ?? "") : "");
   const [query, setQuery] = useState<string | null>(null);
   const options = groups.filter(
@@ -241,7 +307,7 @@ function RoomEdit({
             form="room-action"
             disabled={busy || (!remove && !value.trim())}
           >
-            {remove ? gt`移至回收站` : gt`保存`}
+            {purge ? gt`永久删除` : remove ? gt`移至回收站` : gt`保存`}
           </Button>
         </>
       }
@@ -255,7 +321,16 @@ function RoomEdit({
           void save(remove ? undefined : value.trim()).finally(() => setBusy(false));
         }}
       >
-        {remove ? (
+        {purge ? (
+          <div className="space-y-2 text-sm">
+            <p className="wrap-anywhere">
+              {count === 1
+                ? gt`确定永久删除「${{ name: rooms[0]!.title }}」？`
+                : gt`确定永久删除选中的 ${{ count }} 个会话？`}
+            </p>
+            <p className="text-muted-foreground">{gt`聊天记录和草稿将一并删除，无法恢复。保留其他会话、代码、工作树和 Agent 原生会话。`}</p>
+          </div>
+        ) : remove ? (
           <div className="space-y-2 text-sm">
             <p className="wrap-anywhere">
               {count === 1
@@ -315,5 +390,25 @@ function RoomEdit({
         )}
       </form>
     </Modal>
+  );
+}
+
+export function RoomOptions({ state, room }: { state: RoomListState; room: Room }) {
+  const gt = useGT();
+  const { showMenu, dialog } = useRoomActions(state);
+  return (
+    <>
+      <Button
+        size="icon-sm"
+        variant="ghost-muted"
+        aria-label={gt`会话选项`}
+        title={gt`会话选项`}
+        aria-haspopup="menu"
+        onClick={(event) => void showMenu(event, [room])}
+      >
+        <Ellipsis />
+      </Button>
+      {dialog}
+    </>
   );
 }

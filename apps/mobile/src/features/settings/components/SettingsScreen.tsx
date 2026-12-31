@@ -31,6 +31,7 @@ export function SettingsScreen(
   > & {
     readonly children: ReactNode;
     readonly workspaceRoot?: boolean;
+    readonly onBack?: (() => void) | undefined;
   },
 ) {
   const route = useRoute();
@@ -55,7 +56,7 @@ export function SettingsScreen(
         trailing={props.trailing}
         menus={props.menus}
         confirm={props.confirm}
-        onBack={workspaceRoot ? undefined : back}
+        onBack={props.onBack ?? (workspaceRoot ? undefined : back)}
         guardBack={props.guardBack}
         hideBottomBorder
       />

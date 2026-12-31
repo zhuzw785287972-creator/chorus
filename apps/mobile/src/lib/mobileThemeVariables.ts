@@ -1,3 +1,5 @@
+import { isChorus } from "./mobileBranding";
+import { chorusPalette } from "./chorusPalette";
 import defaultThemeVariables from "../../generated-uniwind-default-theme-variables.json";
 import {
   DEFAULT_MOBILE_THEME_ID,
@@ -59,6 +61,55 @@ function platformThemeVariables(
   const variables = usesDefaultPalette
     ? defaults[appearance]
     : getMobileThemeVariables(themeId, appearance);
+  if (isChorus && themeId === DEFAULT_MOBILE_THEME_ID) {
+    const dark = appearance === "dark";
+    const c = chorusPalette(dark);
+    const { panel: canvas, raised: card, ink, border: line } = c;
+    return {
+      ...variables,
+      "--color-screen": canvas,
+      "--color-sheet": canvas,
+      "--color-sheet-solid": canvas,
+      "--color-header": canvas,
+      "--color-thread-canvas": c.paper,
+      "--color-user-bubble": c.bubble,
+      "--color-user-bubble-foreground": ink,
+      "--color-user-bubble-foreground-muted": c.sub,
+      "--color-prominent-action": c.accent,
+      "--color-prominent-action-foreground": "#ffffff",
+      "--color-header-foreground": ink,
+      "--color-header-border": canvas,
+      "--color-drawer": canvas,
+      "--color-drawer-foreground": ink,
+      "--color-drawer-foreground-muted": c.sub,
+      "--color-card": card,
+      "--color-grouped-card": dark ? c.soft : card,
+      "--color-card-alt": c.soft,
+      "--color-foreground": ink,
+      "--color-foreground-secondary": c.sub,
+      "--color-foreground-muted": c.sub,
+      "--color-icon": c.sub,
+      "--color-thread-selected": dark ? "#262d44" : "#eff3ff",
+      "--color-border": c.border,
+      "--color-chevron": dark ? "#848c9f" : "#8991a3",
+      "--color-subtle-strong": c.soft,
+      "--color-border-subtle": line,
+      "--color-separator": line,
+      "--color-input": card,
+      "--color-input-border": c.border,
+      "--color-placeholder": c.sub,
+      "--color-primary": c.accent,
+      "--color-primary-foreground": "#ffffff",
+      "--color-primary-text": c.blue,
+      "--color-secondary": c.soft,
+      "--color-secondary-foreground": c.blue,
+      "--color-focus": c.blue,
+      "--color-switch-active-track": c.accent,
+      "--color-switch-active-thumb": "#ffffff",
+      "--color-switch-inactive-track": dark ? "#505465" : "#c5cad6",
+      "--color-switch-inactive-thumb": "#ffffff",
+    };
+  }
   const frame = themeColorWithAlpha(
     variables[usesDefaultPalette ? "--color-row-hover" : "--color-drawer"],
     1,

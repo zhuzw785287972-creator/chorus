@@ -1,3 +1,4 @@
+import { isChorus } from "../../lib/mobileBranding";
 import { useGT } from "gt-react-native";
 import { type RefObject, use, useRef, useState } from "react";
 import { Keyboard, type TextInputInstance, View } from "react-native";
@@ -164,19 +165,28 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
           "items" in item ? [item.id, ...item.items.map((choice) => choice.id)] : item.id,
         )
         .join("/")}
+      className={isChorus ? "min-h-[48px] max-w-full justify-center" : undefined}
       accessibilityLabel={[props.title, props.subtitle].filter(Boolean).join(", ")}
       actions={menuActionsFromAppBarItems(titleMenu)}
       onPressAction={({ nativeEvent }) => selectMenuItem(titleMenu, nativeEvent.event)}
     >
       <View className="flex-row items-center gap-1.5">
-        <AppText textRole="title" numberOfLines={1} className="shrink text-header-foreground">
+        <AppText
+          textRole="title"
+          numberOfLines={isChorus ? 2 : 1}
+          className={
+            isChorus
+              ? "shrink font-t3-bold text-[17px] text-header-foreground"
+              : "shrink text-header-foreground"
+          }
+        >
           {props.title}
         </AppText>
         <SymbolView name="chevron.down" size={12} tintColorClassName="accent-icon-muted" />
       </View>
       {props.subtitle ? (
         <AppText
-          textRole="label"
+          textRole={isChorus ? "caption" : "label"}
           numberOfLines={1}
           className={props.subtitleAccent ? "text-primary-text" : "text-foreground-muted"}
         >
@@ -301,7 +311,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
           // Match Material TopAppBar's 4dp icon inset on sides with an action button; pad bare field sides to 16dp.
           style={{
             paddingTop,
-            paddingBottom,
+            paddingBottom: isChorus ? 0 : paddingBottom,
             paddingStart: hasLeadingSearchControl ? 4 : 16,
             paddingEnd: hasTrailingSearchControl ? 4 : 16,
             borderBottomWidth: props.hideBottomBorder ? 0 : undefined,
@@ -318,14 +328,14 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
               ) : props.onBack ? (
                 <ScreenHeaderButton
                   accessibilityLabel={gt`Navigate up`}
-                  icon="arrow.left"
+                  icon={isChorus ? "chevron.left" : "arrow.left"}
                   onPress={props.onBack}
                 />
               ) : null
             ) : (
               <ScreenHeaderButton
                 accessibilityLabel={search.closeAccessibilityLabel ?? gt`Close search`}
-                icon="arrow.left"
+                icon={isChorus ? "chevron.left" : "arrow.left"}
                 onPress={closeSearch}
               />
             )}

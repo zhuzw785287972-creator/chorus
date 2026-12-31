@@ -105,6 +105,8 @@ export function supervisorPrompt(
     linked: boolean;
     local: boolean;
     brief: ReadonlySet<string>;
+    textOnly?: ReadonlySet<string>;
+    localTextOnly?: boolean;
     manager: Profile;
     enabled: boolean;
     roster: readonly Profile[];
@@ -281,7 +283,13 @@ export function supervisorPrompt(
                       accessLimit:
                         "仅 brief 或 selected，不能浏览项目，附件仅支持 UTF-8 小文本，不能接收图片",
                     }
-                  : {}),
+                  : (
+                        p.workModel
+                          ? input.textOnly?.has(p.workModel.instanceId)
+                          : input.localTextOnly
+                      )
+                    ? { accessLimit: "附件仅支持 UTF-8 小文本，不能接收图片" }
+                    : {}),
               version: p.ruleVersion,
               editable: input.rules
                 .find((v) => v.person === p.id)

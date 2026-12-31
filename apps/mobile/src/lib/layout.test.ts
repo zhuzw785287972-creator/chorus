@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveLayout, deriveWorkspacePaneLayout, nativeInspectorColumnWidth } from "./layout";
+import {
+  conversationLayout,
+  deriveLayout,
+  deriveWorkspacePaneLayout,
+  nativeInspectorColumnWidth,
+} from "./layout";
 
 describe("native workspace sizing", () => {
   it.each([
@@ -96,4 +101,47 @@ describe("deriveWorkspacePaneLayout", () => {
       }
     },
   );
+});
+
+describe("Chorus conversation panes", () => {
+  const inset = { left: 0, right: 0 };
+  it("keeps narrow covers and short landscape windows in one column", () => {
+    for (const [width, height] of [
+      [320, 690],
+      [360, 813],
+      [740, 366],
+      [599, 780],
+    ] as const)
+      expect(conversationLayout({ width, height }, inset, null).split).toBe(false);
+  });
+  it("matches the open display and subtracts the crease and both safe edges", () => {
+    expect(conversationLayout({ width: 744, height: 805 }, inset, null)).toMatchObject({
+      split: true,
+      sidebar: 249,
+      work: 372,
+      settings: 268,
+      gap: 0,
+      detailLeft: 0,
+    });
+    expect(
+      conversationLayout(
+        { width: 802, height: 720 },
+        { left: 14, right: 12 },
+        { x: 356, width: 22 },
+      ),
+    ).toMatchObject({
+      split: true,
+      sidebar: 342,
+      work: 412,
+      settings: 342,
+      gap: 22,
+      detailLeft: 378,
+    });
+  });
+  it("ignores stale hinge coordinates when the window folds", () => {
+    const screen = { width: 360, height: 810 };
+    expect(conversationLayout(screen, inset, { x: 374, width: 10 })).toEqual(
+      conversationLayout(screen, inset, null),
+    );
+  });
 });

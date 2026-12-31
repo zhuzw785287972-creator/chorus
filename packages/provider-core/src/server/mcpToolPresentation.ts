@@ -77,7 +77,7 @@ const STREAMED_TOOL_FIELD_PATTERN =
   /(?:[{,]\s*)"(file_path|notebook_path|path|filename|fileName|command|cmd|script|pattern|glob|query|url)"\s*:\s*"((?:[^"\\]|\\.)*)"/gu;
 export const STREAMED_TOOL_JSON_SCAN_LIMIT = 2048;
 
-function isTopLevelJsonOffset(source: string, offset: number): boolean {
+export function isTopLevelJsonOffset(source: string, offset: number): boolean {
   let depth = 0;
   let inString = false;
   for (let i = 0; i <= offset; i += 1) {

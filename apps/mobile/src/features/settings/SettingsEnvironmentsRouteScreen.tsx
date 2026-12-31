@@ -1,11 +1,12 @@
 import { useGT } from "gt-react-native";
+import { isChorus } from "../../lib/mobileBranding";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useNavigation } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -41,6 +42,7 @@ export function SettingsEnvironmentsRouteScreen() {
   } = useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const bottomInset = isChorus && Platform.OS === "android" ? insets.bottom : 0;
   const environmentSections = splitEnvironmentSections({
     connectedEnvironments,
     cloudEnvironments: null,
@@ -107,7 +109,7 @@ export function SettingsEnvironmentsRouteScreen() {
 
   return (
     <SettingsScreen
-      title={gt`Environments`}
+      title={isChorus ? gt`Computer connections` : gt`Environments`}
       refresh={
         relaySession
           ? {
@@ -131,9 +133,10 @@ export function SettingsEnvironmentsRouteScreen() {
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
         className="flex-1"
+        style={{ marginBottom: bottomInset }}
         contentContainerClassName="px-5 pt-4"
         contentContainerStyle={{
-          paddingBottom: Math.max(insets.bottom, 18) + 18,
+          paddingBottom: Math.max(insets.bottom, 18) + 18 - bottomInset,
         }}
         refreshControl={
           relaySession ? (

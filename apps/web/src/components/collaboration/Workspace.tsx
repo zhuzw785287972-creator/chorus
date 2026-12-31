@@ -1,20 +1,13 @@
 import { useRoomDrafts } from "./roomDrafts";
 import { COLLABORATION_APP_NAME } from "../../branding.logic";
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { roomNotificationFeed } from "../ThreadNotificationCoordinator.logic";
+import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import * as Schema from "effect/Schema";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import {
-  createContext,
-  use,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { getMessages, useGT, useMessages } from "gt-react";
 import {
   AuthAccessWriteScope,
@@ -33,19 +26,23 @@ import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
   ArrowRight,
-  Bot,
-  ShieldCheck,
+  ChevronsUpDown,
+  SquarePen,
+  Folder,
+  FolderOpen,
   FolderGit,
   GitBranch,
   MessagesSquare,
   Moon,
   Sun,
-  Users,
+  UsersRound,
+  SlidersHorizontal,
   TerminalSquare,
   CommandIcon,
 } from "lucide-react";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { isElectron } from "../../env";
+import { shortcutLabelForCommand } from "../../keybindings";
 import { useTheme } from "../../hooks/useTheme";
 import { randomUUID } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
@@ -57,13 +54,14 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { vcsBranchRevalidation, vcsEnvironment } from "../../state/vcs";
 import { ProjectFavicon } from "../ProjectFavicon";
 import ThreadSidebar from "../Sidebar";
+import { T3ConnectSidebarSignIn } from "../clerk/T3ConnectSidebarSignIn";
 import { SidebarChromeHeader, SidebarChromeFooter } from "../sidebar/SidebarChrome";
 import { SidebarFolderDrop } from "../sidebar/SidebarFolderDrop";
 import type { SidebarRouteReveal } from "../sidebar/routeReveal";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { RoomSearch } from "./RoomSearch";
-import { SidebarInset, useSidebarMobile } from "../ui/sidebar";
+import { SidebarInset, SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
@@ -82,6 +80,7 @@ import { RoomList } from "./RoomList";
 import { roomView, unusedRoom } from "./roomSections";
 
 type Draft = {
+  open?: boolean;
   model?: ModelSelection | null | undefined;
   submitting?: boolean | undefined;
   targetRoom?: string | undefined;
@@ -103,7 +102,7 @@ type Draft = {
 
 // Keep unsent group messages and employee tabs when native routes replace the chat view.
 function useGroupMemoryState(scope: string) {
-  const drafts = useRoomDrafts(scope);
+  const drafts = useRoomDrafts(scope, useCompany());
   const sessions = useState<Record<string, Selection>>({});
   return { drafts, sessions };
 }
@@ -119,12 +118,6 @@ export function GroupMemory({ children }: { children: ReactNode }) {
 }
 function GroupMemoryScope({ children, scope }: { children: ReactNode; scope: string }) {
   const state = useGroupMemoryState(scope);
-  const { draftRef } = useCompany();
-  const [drafts] = state.drafts;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the sidebar command registry in sync without repainting it on every keystroke.
-  useLayoutEffect(() => {
-    draftRef.current = drafts;
-  }, [draftRef, drafts]);
   return <Memory value={state}>{children}</Memory>;
 }
 export function useGroupMemory() {
@@ -166,10 +159,21 @@ export function Branch({
   );
 }
 
-export function ProjectLabel({ project }: { project: EnvironmentProject }) {
+export function ProjectLabel({
+  project,
+  folded = false,
+}: {
+  project: EnvironmentProject;
+  folded?: boolean;
+}) {
   return (
     <>
-      <ProjectFavicon project={project} className="size-4 shrink-0" />
+      <ProjectFavicon
+        project={project}
+        monogramTitle=""
+        fallbackIcon={folded ? Folder : FolderOpen}
+        className="size-4 shrink-0"
+      />
       <span className={s.cut}>{project.title}</span>
     </>
   );
@@ -177,7 +181,9 @@ export function ProjectLabel({ project }: { project: EnvironmentProject }) {
 
 const CollapsedSections = Schema.Array(Schema.String);
 
-function useCompanyState(enabled: boolean) {
+type Conversation = { room: string; messageSeq?: number } | undefined;
+
+function useCompanyState(enabled: boolean, conversation: Conversation) {
   const environmentId = usePrimaryEnvironmentId();
   const connected = useEnvironmentConnected(environmentId);
   const gt = useGT();
@@ -185,10 +191,7 @@ function useCompanyState(enabled: boolean) {
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const allowed = enabled && access && read;
-  const routeRoom = useLocation({
-    select: ({ pathname, search }) => (pathname === "/collaboration" ? (search.room ?? "") : null),
-  });
-  const room = routeRoom ?? "";
+  const room = conversation?.room ?? "";
   const navigate = useNavigate();
   const projects = useProjects().filter((p) => p.environmentId === environmentId && !p.isScratch);
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -216,7 +219,24 @@ function useCompanyState(enabled: boolean) {
     messages,
   );
   const data = live ?? page?.previous ?? null;
-  const needsSetup = allowed && operate && routeRoom !== null && data?.needsSetup;
+  const publish = useAtomSet(roomNotificationFeed);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reuse the authorized sidebar feed, including while navigating native threads.
+  useEffect(() => {
+    if (!allowed || !environmentId || !connected || error) publish(null);
+    else if (live)
+      publish({
+        environmentId,
+        rooms: live.rooms,
+        active: live.active,
+        room: live.room,
+        relays: live.relays ?? [],
+      });
+  }, [allowed, environmentId, connected, error, live, publish]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Drop pending notifications when the workspace is unmounted.
+  useEffect(() => {
+    if (environmentId) return () => publish(null);
+  }, [publish, environmentId]);
+  const needsSetup = allowed && operate && conversation !== undefined && data?.needsSetup;
   const loadingEarlier = !!page && !live && !error;
   const loadEarlier = (seq?: number) => {
     const first = data?.messages[0]?.seq;
@@ -236,12 +256,15 @@ function useCompanyState(enabled: boolean) {
   const command = useAtomCommand(serverEnvironment.collaborationCommand);
   const [panel, setPanel] = useState<Panel | null>(null);
   const draftRef = useRef<Record<string, Draft>>({});
+  const draftActionRef = useRef<((open: boolean) => void) | null>(null);
   const currentLink = useRef<{
     room: string;
     seq: number | undefined;
     reveal: (seq: number) => void;
   } | null>(null);
   const creating = useRef(new Set<string>());
+  const [globalDraft, setGlobalDraft] = useState(false);
+  const [, refreshDrafts] = useState(0);
   const [collapsed, setCollapsed] = useLocalStorage(
     `chorus:collapsed:${environmentId}`,
     [],
@@ -278,6 +301,10 @@ function useCompanyState(enabled: boolean) {
   };
   const selectRoom = (id: string, messageSeq?: number) => {
     open(null);
+    if (!id) {
+      draftActionRef.current?.(true);
+      setCollapsed((old) => old.filter((key) => key !== "global"));
+    }
     // 重选同一链接时路由不会变化，直接让当前时间线再次定位。
     if (messageSeq && currentLink.current?.room === id && currentLink.current.seq === messageSeq)
       return currentLink.current.reveal(messageSeq);
@@ -304,8 +331,9 @@ function useCompanyState(enabled: boolean) {
         projectId: result.value.id,
         global: true,
       })
-    )
+    ) {
       return id;
+    }
   };
   const create = async (projectId: string) => {
     const existing = data?.rooms.find(
@@ -328,9 +356,72 @@ function useCompanyState(enabled: boolean) {
     }
   };
 
+  const addProject = () => {
+    if (isMobile) setOpenMobile(false);
+    openCommandPalette({
+      open: "add-project",
+      onAddedProject: async (ref) => {
+        if (ref.environmentId !== environmentId) return false;
+        const existing = data?.rooms.find(
+          (r) => r.projectId === ref.projectId && roomView(r) === "live",
+        );
+        if (existing) selectRoom(existing.id);
+        else await create(ref.projectId);
+        return true;
+      },
+    });
+  };
+
+  return {
+    addProject,
+    draftRef,
+    draftActionRef,
+    setGlobalDraft,
+    refreshDrafts,
+    currentLink,
+    operate,
+    environmentId,
+    connected,
+    dataUpdatedAt,
+    loadingEarlier,
+    loadEarlier,
+    allowed,
+    needsSetup,
+    room,
+    inGroup: conversation !== undefined,
+    messageSeq: conversation?.messageSeq,
+    globalDraft,
+    projects,
+    data,
+    error,
+    refresh,
+    current,
+    project,
+    open,
+    panel,
+    selectRoom,
+    send,
+    createGlobal,
+    create,
+    search,
+    setSearch,
+    failure,
+    setFailure,
+    collapsed,
+    setCollapsed,
+  };
+}
+const Company = createContext<ReturnType<typeof useCompanyState> | null>(null);
+export function useCompany() {
+  return use(Company)!;
+}
+
+export function useMarkRoomRead(atEnd: boolean) {
+  const { send, data, current, room, environmentId, connected, operate } = useCompany();
   const lastSeen = useRef<string | null>(null);
   const markRead = useStableCallback(send);
   const through =
+    atEnd &&
     current &&
     !current.deleted &&
     !current.archived &&
@@ -364,66 +455,65 @@ function useCompanyState(enabled: boolean) {
       document.removeEventListener("visibilitychange", readVisible);
     };
   }, [environmentId, room, connected, operate, unread, through, markRead]);
-
-  const addProject = () => {
-    if (isMobile) setOpenMobile(false);
-    openCommandPalette({
-      open: "add-project",
-      onAddedProject: async (ref) => {
-        if (ref.environmentId !== environmentId) return false;
-        const existing = data?.rooms.find(
-          (r) => r.projectId === ref.projectId && roomView(r) === "live",
-        );
-        if (existing) selectRoom(existing.id);
-        else await create(ref.projectId);
-        return true;
-      },
-    });
-  };
-
-  return {
-    addProject,
-    draftRef,
-    currentLink,
-    operate,
-    environmentId,
-    connected,
-    dataUpdatedAt,
-    loadingEarlier,
-    loadEarlier,
-    allowed,
-    needsSetup,
-    room,
-    inGroup: routeRoom !== null,
-    projects,
-    data,
-    error,
-    refresh,
-    current,
-    project,
-    open,
-    panel,
-    selectRoom,
-    send,
-    createGlobal,
-    create,
-    search,
-    setSearch,
-    failure,
-    setFailure,
-    collapsed,
-    setCollapsed,
-  };
-}
-const Company = createContext<ReturnType<typeof useCompanyState> | null>(null);
-export function useCompany() {
-  return use(Company)!;
 }
 
-export function CompanyWorkspace({ children, enabled }: { children: ReactNode; enabled: boolean }) {
-  const state = useCompanyState(enabled);
+// Neutral channels leave the center still. Only the rim of the backdrop bends inward.
+function lensMap(vertical: boolean) {
+  const start = vertical ? "#00ff00" : "#ff0000";
+  const center = vertical ? "#008000" : "#800000";
+  const axis = vertical ? 'x2="0" y2="1"' : 'x2="1" y2="0"';
+  const edge = vertical ? 12 : 3;
+  return (
+    "data:image/svg+xml," +
+    encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+    <linearGradient id="g" ${axis}>
+      <stop stop-color="${start}"/><stop offset="${edge}%" stop-color="${center}"/>
+      <stop offset="${100 - edge}%" stop-color="${center}"/><stop offset="1" stop-color="black"/>
+    </linearGradient>
+    <rect width="100" height="100" fill="url(#g)"/>
+  </svg>`)
+  );
+}
+
+const lens = (
+  <svg className="pointer-events-none absolute size-0" aria-hidden="true">
+    <defs>
+      <filter
+        id="chorus-rim"
+        colorInterpolationFilters="sRGB"
+        x="0"
+        y="0"
+        width="100%"
+        height="100%"
+      >
+        <feImage href={lensMap(false)} preserveAspectRatio="none" result="horizontal" />
+        <feImage href={lensMap(true)} preserveAspectRatio="none" result="vertical" />
+        <feBlend in="horizontal" in2="vertical" mode="screen" result="rim" />
+        <feDisplacementMap
+          in="SourceGraphic"
+          in2="rim"
+          scale="14"
+          xChannelSelector="R"
+          yChannelSelector="G"
+        />
+      </filter>
+    </defs>
+  </svg>
+);
+
+export function CompanyWorkspace({
+  children,
+  enabled,
+  conversation,
+}: {
+  children: ReactNode;
+  enabled: boolean;
+  conversation: Conversation;
+}) {
+  const state = useCompanyState(enabled, conversation);
   return (
     <Company value={state}>
+      {lens}
       {state.needsSetup ? (
         <CompanySetup key={state.environmentId} />
       ) : (
@@ -561,6 +651,7 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const state = useCompany();
   const { data, open, inGroup } = state;
   const { isMobile, setOpenMobile } = useSidebarMobile();
+  const shortcut = shortcutLabelForCommand(useGroupKeybindings(), "chat.new");
   const [groups, setGroups] = useState(inGroup);
   const [previous, setPrevious] = useState(inGroup);
   if (previous !== inGroup) {
@@ -569,115 +660,130 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   }
   if (!data) return null;
   const manager = data.profiles.find((p) => p.id === supervisorId)!;
-  const brandButton = (
-    <Button
-      size="sm"
-      variant="ghost"
-      aria-label={gt`调度授权`}
-      title={gt`调度授权`}
-      className={
-        isElectron && !isMobile
-          ? "mx-2 mb-1 min-w-0 w-auto justify-between self-stretch"
-          : "min-w-0 md:ml-[var(--workspace-titlebar-content-left)] [-webkit-app-region:no-drag]"
-      }
-      onClick={() => open("company")}
-    >
-      <span className="flex min-w-0 items-center gap-1.5">
-        <img alt="" src={chorusIcon} className="size-5 shrink-0" />
-        <span className="shrink-0 font-semibold tracking-tight">{COLLABORATION_APP_NAME}</span>
-      </span>
-      <ShieldCheck className="size-3.5 text-muted-foreground" />
-    </Button>
-  );
-  return (
-    <SidebarFolderDrop>
-      <SidebarChromeHeader
-        isElectron={isElectron}
-        brand={
-          isElectron && !isMobile ? (
-            <span className="ml-[calc(var(--workspace-titlebar-content-left)-0.875rem)]" />
-          ) : (
-            brandButton
-          )
-        }
-        actions={
-          <div className="relative z-10 flex shrink-0 items-center [-webkit-app-region:no-drag]">
-            <Button
-              size="icon-sm"
-              variant="ghost-muted"
-              aria-label={gt`命令面板`}
-              title={gt`命令面板`}
-              onClick={() => {
-                if (isMobile) setOpenMobile(false);
-                openCommandPalette();
-              }}
-            >
-              <CommandIcon />
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost-muted"
-              aria-label={gt`我`}
-              onClick={() => open("owner")}
-            >
-              <Avatar size={22} />
-            </Button>
-          </div>
-        }
-      />
-      {isElectron && !isMobile && brandButton}
+  const header = (actions?: ReactNode) => (
+    <>
+      <div className="mx-2 mb-4 flex h-9.5 min-w-0 shrink-0 items-center justify-between">
+        <Button
+          variant="ghost"
+          className="h-full min-w-0"
+          onClick={() => open("company")}
+          aria-label={gt`调度授权`}
+          title={gt`调度授权`}
+        >
+          <img alt="" src={chorusIcon} className="size-7.25 shrink-0" />
+          <span className={s.wordmark}>{COLLABORATION_APP_NAME}</span>
+          <ChevronsUpDown className="size-3.5 text-muted-foreground" />
+        </Button>
+        {actions}
+      </div>
       <ToggleGroup
         aria-label={gt`会话列表`}
-        className="mx-2 mb-1 w-auto shrink-0 self-stretch"
+        className="mx-[var(--sidebar-content-inset)] mb-1 w-auto shrink-0 self-stretch"
         variant="segmented"
         value={[groups ? "groups" : "threads"]}
         onValueChange={([value]) => {
           if (value) setGroups(value === "groups");
         }}
       >
-        <Toggle className="h-7 flex-1" value="groups">
+        <Toggle className="h-8 min-w-0 flex-1" value="groups">
           <MessagesSquare />
           {gt`对话`}
         </Toggle>
-        <Toggle className="h-7 flex-1" value="threads">
+        <Toggle className="h-8 min-w-0 flex-1" value="threads">
           <TerminalSquare />
           {gt`Agent 会话`}
         </Toggle>
       </ToggleGroup>
-      {groups ? (
-        <RoomList state={{ ...state, data }} />
-      ) : (
-        <ThreadSidebar contentOnly routeReveal={routeReveal} />
-      )}
-      <div className="mx-2 flex shrink-0 items-center gap-1 border-t border-sidebar-border pt-2">
-        <Button
-          className="min-w-0 flex-1"
-          variant="ghost-muted"
-          size="sm"
-          onClick={() => open("directory")}
-        >
-          <Users />
-          {gt`Agent 管理`}
-        </Button>
-        <Button
-          className="min-w-0 flex-1"
-          variant="ghost-muted"
-          size="sm"
-          onClick={() => open(manager)}
-        >
-          <Bot />
-          {gt`助理设置`}
-        </Button>
-        <Button
-          variant="ghost-muted"
-          size="icon-sm"
-          aria-label={resolvedTheme === "dark" ? gt`切换浅色主题` : gt`切换深色主题`}
-          onClick={() => setAppearanceMode(resolvedTheme === "dark" ? "light" : "dark")}
-        >
-          {resolvedTheme === "dark" ? <Sun /> : <Moon />}
-        </Button>
+    </>
+  );
+  return (
+    <SidebarFolderDrop>
+      <div className={s.sidebar}>
+        <SidebarChromeHeader
+          isElectron={isElectron}
+          brand={<span className="ml-[calc(var(--workspace-titlebar-content-left)-0.875rem)]" />}
+          actions={
+            <div className="relative z-10 flex shrink-0 gap-1 [-webkit-app-region:no-drag]">
+              {(!groups || state.panel === "search") && (
+                <Button
+                  size="icon-sm"
+                  variant="ghost-muted"
+                  aria-label={gt`命令面板`}
+                  title={gt`命令面板`}
+                  onClick={() => {
+                    if (isMobile) setOpenMobile(false);
+                    openCommandPalette();
+                  }}
+                >
+                  <CommandIcon />
+                </Button>
+              )}
+              <Button
+                variant="ghost-muted"
+                size="icon-sm"
+                aria-label={gt`新建对话`}
+                title={shortcut ? gt`新建对话 (${{ shortcut }})` : gt`新建对话`}
+                onClick={() => state.selectRoom("")}
+              >
+                <SquarePen />
+              </Button>
+            </div>
+          }
+        />
+        {groups ? (
+          <RoomList
+            state={{ ...state, data }}
+            header={header}
+            search={state.panel !== "search" && <RoomSearch inline />}
+            searching={state.panel !== "search" && !!state.search.trim()}
+          />
+        ) : (
+          <>
+            {header()}
+            <ThreadSidebar contentOnly routeReveal={routeReveal} />
+          </>
+        )}
+        <div className="mx-[var(--sidebar-content-inset)] flex shrink-0 flex-col gap-1 border-t border-sidebar-border pt-3">
+          <SidebarMenuButton onClick={() => open("directory")}>
+            <UsersRound />
+            <span className="text-sidebar-foreground">{gt`Agent 管理`}</span>
+          </SidebarMenuButton>
+          <SidebarMenuButton onClick={() => open(manager)}>
+            <SlidersHorizontal />
+            <span className="text-sidebar-foreground">{gt`助理设置`}</span>
+          </SidebarMenuButton>
+          {isElectron && <T3ConnectSidebarSignIn />}
+        </div>
+        <SidebarChromeFooter
+          isElectron={isElectron}
+          leading={
+            <div className="flex min-w-0 flex-1 items-center gap-1 [-webkit-app-region:no-drag]">
+              <SidebarMenuButton
+                className="min-w-0 flex-1"
+                onClick={() => open("owner")}
+                aria-label={gt`我`}
+              >
+                <span className="flex w-4 shrink-0 justify-center">
+                  <span className="relative inline-flex">
+                    <Avatar size={22} />
+                    <span
+                      className={`absolute right-0 bottom-0 size-2 rounded-full border border-sidebar ${state.connected ? "bg-success-foreground" : "bg-muted-foreground"}`}
+                    />
+                  </span>
+                </span>
+                <span className="text-sidebar-foreground">{gt`我`}</span>
+              </SidebarMenuButton>
+              <SidebarMenuButton
+                size="icon"
+                aria-label={resolvedTheme === "dark" ? gt`切换浅色主题` : gt`切换深色主题`}
+                onClick={() => setAppearanceMode(resolvedTheme === "dark" ? "light" : "dark")}
+              >
+                {resolvedTheme === "dark" ? <Sun /> : <Moon />}
+              </SidebarMenuButton>
+            </div>
+          }
+        />
       </div>
-      <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );
 }

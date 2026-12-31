@@ -234,6 +234,8 @@ import { FreshSessionNotice } from "./FreshSessionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { PendingUserInputCard } from "./PendingUserInputCard";
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
+import { WorkReply } from "../collaboration/WorkReply";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { ThreadCreationFailedCard } from "./ThreadCreationFailedCard";
 import {
@@ -695,7 +697,9 @@ function ThreadDetailBody(
   const agentsSegment = hasSubagents ? resolveSubagentPillSegment(turnSubagents, messages) : null;
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
-  const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
+  const isWorkSession = props.selectedThread.id.startsWith(workThreadPrefix);
+  const readOnlySession =
+    isWorkSession || isProviderNativeSubagentThread(props.selectedThread.source);
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
   useEffect(() => {
@@ -1243,7 +1247,7 @@ function ThreadDetailBody(
   const composerOverlapHeight =
     composerHeight ??
     COMPOSER_COLLAPSED_CHROME +
-      (!isProviderSubagent && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
+      (!readOnlySession && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
       composerBottomInset;
   // The last collapse toggle; it only applies to the request it was made on.
   const [userInputToggle, setUserInputToggle] = useState<{
@@ -1726,7 +1730,7 @@ function ThreadDetailBody(
 
   const canCiteInThread =
     props.composerDraftKey !== null &&
-    !isProviderSubagent &&
+    !readOnlySession &&
     !composerSlotHidden &&
     !props.draftMode?.interactionLocked;
   const canCiteAssistantText =
@@ -1872,7 +1876,7 @@ function ThreadDetailBody(
     // A native subagent has no composer to edit a pending message in;
     // Cancel on the edit banner would discard it.
     onEditPendingMessage:
-      isProviderSubagent || pendingMessageEditBlocked ? null : handleEditPendingMessage,
+      readOnlySession || pendingMessageEditBlocked ? null : handleEditPendingMessage,
     contentPresentation: props.contentPresentation,
     syncing: props.syncing,
     threadTitle: props.selectedThread.title,
@@ -1905,7 +1909,7 @@ function ThreadDetailBody(
     onCiteAssistantText: canCiteAssistantText ? handleCiteAssistantText : undefined,
     onAttachPreviewFile:
       props.canOperateThread &&
-      !isProviderSubagent &&
+      !readOnlySession &&
       !composerSlotHidden &&
       !props.isSavingQueuedEdit &&
       props.composerDraftKey !== null
@@ -2280,7 +2284,19 @@ function ThreadDetailBody(
                 </View>
 
                 <View style={composerSlotHidden ? { display: "none" } : undefined}>
-                  {isProviderSubagent ? (
+                  {isWorkSession ? (
+                    <View
+                      className="px-3 pt-1.5"
+                      style={{ paddingBottom: composerBottomInset + 6 }}
+                    >
+                      <WorkReply
+                        key={props.selectedThread.id}
+                        environmentId={props.environmentId}
+                        thread={props.selectedThread.id}
+                        connected={props.connectionStateLabel === "connected"}
+                      />
+                    </View>
+                  ) : readOnlySession ? (
                     <View
                       className="self-center px-3 pt-1.5"
                       style={{

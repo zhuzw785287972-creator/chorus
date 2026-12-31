@@ -100,6 +100,10 @@ import {
   CloudEnvironmentLinkError,
   type CloudLinkDesiredState,
 } from "@t3tools/client-runtime/cloud-link";
+import {
+  activateManagedRelayAuthentication,
+  deactivateManagedRelayAuthentication,
+} from "./managedAuth";
 import { useCloudLinkController } from "./useCloudLinkController";
 
 const target = { environmentId: EnvironmentId.make("service") };
@@ -134,11 +138,11 @@ async function mountController() {
   return Object.assign(screen, {
     // Object.assign would copy a getter's value once, so read the latest render through a function.
     controller: () => controller,
-    async reconcile(desired: CloudLinkDesiredState) {
+    async reconcile(desired: CloudLinkDesiredState, signInAccount?: string) {
       let succeeded = false;
       await act(async () => {
         if (controller === null) throw new Error("Controller is not mounted.");
-        succeeded = await controller.reconcileCloudState(desired);
+        succeeded = await controller.reconcileCloudState(desired, false, signInAccount);
       });
       return succeeded;
     },
@@ -181,6 +185,42 @@ describe("useCloudLinkController", () => {
       expect(await screen.reconcile({ managedTunnel: true, publish: true })).toBe(false);
       expect(testState.getToken).not.toHaveBeenCalled();
       expectNoMutations();
+    },
+  );
+
+  it.each(["same", "switched", "linked"] as const)(
+    "checks the fresh desktop sign-in after token acquisition (%s)",
+    async (scenario) => {
+      using _setup = setup();
+      using _account = { [Symbol.dispose]: deactivateManagedRelayAuthentication };
+      activateManagedRelayAuthentication("account-1", testState.getToken);
+      testState.renderedSnapshot = testState.snapshot = {
+        ...linkedState,
+        linked: false,
+        managedTunnelActive: false,
+        cloudUserId: null,
+        linkableHere: true,
+      };
+      testState.getToken.mockImplementationOnce(async () => {
+        if (scenario === "switched")
+          activateManagedRelayAuthentication("account-2", testState.getToken);
+        if (scenario === "linked") testState.snapshot = linkedState;
+        return "clerk-token";
+      });
+      await using screen = await mountController();
+      const ok = await screen.reconcile({ managedTunnel: true, publish: false }, "account-1");
+      expect(ok).toBe(scenario === "same");
+      if (scenario !== "same") return expectNoMutations();
+      expect(testState.link).toHaveBeenCalledExactlyOnceWith({
+        target,
+        clerkToken: "clerk-token",
+        mode: "managed",
+      });
+      expect(testState.preferences).toHaveBeenCalledExactlyOnceWith({
+        target,
+        publishAgentActivity: false,
+      });
+      expect(testState.unlink).not.toHaveBeenCalled();
     },
   );
 

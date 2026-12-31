@@ -1,4 +1,5 @@
 import * as Path from "effect/Path";
+import { openReply } from "../../collaboration/liveReplies.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -2552,6 +2553,56 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       const terminal = yield* harness.awaitEventOf("turn.terminal");
       assert.equal(terminal.status, "interrupted");
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "samples once after the assistant publishes, even when the work session has closed",
+    () =>
+      Effect.gen(function* () {
+        const { harness, controller } = yield* openCodexHarness({
+          scenario: "group-suggestion",
+          ensureThread: false,
+          promptSuggestions: Effect.succeed(true),
+          client: {
+            onRequest: (method, params, _ctrl, fallback) =>
+              method === "thread/sample"
+                ? Effect.succeed({
+                    sourceTurnId: (params as { readonly expectedTurnId: string }).expectedTurnId,
+                    responseId: "group-suggestion",
+                    text: "补充边界用例",
+                  })
+                : fallback(),
+          },
+        });
+        const threadId = ThreadId.make("collab-room-limited-next");
+        const thread = yield* harness.ensureThread({
+          threadId,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        });
+        const source = { createdBy: "agent", creationSource: "server" } as const;
+        yield* thread.turn("工作会话汇报", source);
+        const published = yield* Deferred.make<boolean>();
+        const messageId = MessageId.make("assistant-result");
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* openReply(messageId, {
+              threadId,
+              room: "room",
+              format: "reply",
+              published: Deferred.await(published),
+            });
+            yield* thread.turn("助理最终回复", { ...source, messageId });
+          }),
+        );
+        const samples = () => controller.requests().filter((r) => r.method === "thread/sample");
+        assert.lengthOf(samples(), 0);
+        yield* Deferred.succeed(published, true);
+        const suggestion = yield* harness.awaitEventOf("prompt_suggestion.updated");
+        assert.equal(suggestion.text, "补充边界用例");
+        assert.equal(suggestion.threadId, threadId);
+        assert.lengthOf(samples(), 1);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("samples a next-prompt suggestion only when enabled for the turn", () =>

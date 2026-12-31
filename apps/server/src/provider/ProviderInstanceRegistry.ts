@@ -41,6 +41,7 @@ export class ProviderInstanceRegistry extends Context.Service<
   {
     readonly getInstance: (
       instanceId: ProviderInstanceId,
+      options?: { readonly waitForReconcile: boolean },
     ) => Effect.Effect<ProviderInstance | undefined>;
     readonly listInstances: Effect.Effect<ReadonlyArray<ProviderInstance>>;
     readonly listUnavailable: Effect.Effect<ReadonlyArray<ServerProvider>>;
@@ -879,7 +880,11 @@ export const makeProviderInstanceRegistry = Effect.fn(
   }
 
   const registry: ProviderInstanceRegistry["Service"] = {
-    getInstance: (id) => Ref.get(entries).pipe(Effect.map((map) => map.get(id)?.instance)),
+    getInstance: (id, options) => {
+      const read = Ref.get(entries).pipe(Effect.map((map) => map.get(id)?.instance));
+      // A retiring CLI is removed before the replacement is built. Only callers outside the reconcile loop may wait.
+      return options?.waitForReconcile ? semaphore.withPermits(1)(read) : read;
+    },
     listInstances: Ref.get(entries).pipe(
       Effect.map(
         (map) =>

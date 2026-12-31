@@ -5,6 +5,7 @@ export interface NativeMarkdownTextStyle {
   readonly strongColor: string;
   readonly mutedColor: string;
   readonly linkColor: string;
+  readonly underlineLinks?: boolean;
   readonly inlineCodeColor: string;
   readonly codeColor: string;
   readonly codeBackgroundColor: string;
@@ -77,6 +78,7 @@ export interface SelectableMarkdownTextProps {
   readonly textStyle: NativeMarkdownTextStyle;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly models?: ReadonlyArray<SelectableMarkdownModel>;
+  readonly memberNames?: readonly string[] | undefined;
   readonly preserveSoftBreaks?: boolean;
   readonly onLinkPress?: (href: string) => void;
   readonly onCiteText?: (text: string) => void;

@@ -34,6 +34,7 @@ import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import { sourceControlHostSecretName } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as ServerConfig from "./config.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import * as ServerSettingsModule from "./serverSettings.ts";
@@ -232,6 +233,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       });
       assert.isUndefined(settings.projectSettingsOverrides[projectId]?.defaultModelSelection);
     }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("keeps upstream feedback off in Chorus without overwriting a saved preference", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const stored = ServerSettingsModule.readServerSettingsFromDisk.pipe(
+        Effect.provide(ManagedPolicy.layerTest()),
+      );
+      assert.equal((yield* service.getSettings).agentFeedback.mode, "off");
+      const updated = yield* service.updateSettings({ agentFeedback: { mode: "auto" } });
+      assert.equal(updated.agentFeedback.mode, "off");
+      assert.equal(
+        yield* service.withSettingsSnapshot((s) => Effect.succeed(s.agentFeedback.mode)),
+        "off",
+      );
+      assert.equal((yield* stored).agentFeedback.mode, "off");
+      const original = yield* stored.pipe(Effect.provideService(HostProcess.Environment, {}));
+      assert.equal(original.agentFeedback.mode, "auto");
+    }).pipe(
+      Effect.provide(layerServerSettings()),
+      Effect.provideService(HostProcess.Environment, { T3CODE_COLLABORATION_DESKTOP: "1" }),
+    ),
   );
 
   it.effect("reads telemetry as off from a settings file that exists but cannot be read", () =>

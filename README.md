@@ -25,6 +25,7 @@ Chorus 是 [T3 Code](https://github.com/pingdotgg/t3code) 的非官方分支，�
 | 想做什么                                       | 从这里开始                                                    |
 | ---------------------------------------------- | ------------------------------------------------------------- |
 | 设置助理、配置 Agent、选工作树、看进度和交付   | [使用 Chorus](./docs/user/chorus.md)                          |
+| 用手机连接电脑、构建 APK                       | [Android 与 T3 Connect](./docs/operations/chorus-android.md)  |
 | 用当前源码启动开发环境、跑针对性测试           | [本地开发与验证](./docs/operations/chorus-development.md)     |
 | 构建应用和 ZIP、隔离试用、更新与回退           | [macOS 打包与升级](./docs/operations/chorus-macos.md)         |
 | 从 `upstream/main` 同步，单独验收后合回 `main` | [同步 T3 Code 官方源码](./docs/operations/chorus-upstream.md) |

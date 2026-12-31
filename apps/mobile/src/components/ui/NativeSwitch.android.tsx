@@ -1,18 +1,22 @@
+import { isChorus } from "../../lib/mobileBranding";
 import { NativeThemeHost } from "./NativeThemeHost.android";
 import { Switch as ComposeSwitch } from "@expo/ui/jetpack-compose";
 import { Pressable, View } from "react-native";
 import type { ThemedSwitchProps } from "./NativeSwitch.types";
 
+import { DEFAULT_MOBILE_THEME_ID } from "../../lib/mobileTheme";
 import { useControlTheme } from "./useControlTheme";
 
 /** RN Pressable must own touch: Compose-handled switch taps can activate the parent row instead. */
 export function NativeSwitch(props: ThemedSwitchProps) {
-  const { colors } = useControlTheme();
+  const { colors, themeId } = useControlTheme();
   const checkedTrack = colors["--color-switch-active-track"];
   const checkedThumb = colors["--color-switch-active-thumb"];
   const uncheckedTrack = colors["--color-switch-inactive-track"];
   const uncheckedThumb = colors["--color-switch-inactive-thumb"];
 
+  const offBorder =
+    isChorus && themeId === DEFAULT_MOBILE_THEME_ID ? uncheckedTrack : uncheckedThumb;
   return (
     <Pressable
       disabled={props.disabled}
@@ -28,7 +32,7 @@ export function NativeSwitch(props: ThemedSwitchProps) {
       <View
         importantForAccessibility="no-hide-descendants"
         pointerEvents="none"
-        style={props.disabled ? { opacity: 0.64 } : undefined}
+        style={[props.disabled && { opacity: 0.64 }, isChorus && { transform: [{ scale: 0.84 }] }]}
       >
         <NativeThemeHost ignoreSafeAreaKeyboardInsets style={{ width: 52, height: 48 }}>
           <ComposeSwitch
@@ -40,13 +44,13 @@ export function NativeSwitch(props: ThemedSwitchProps) {
               checkedBorderColor: checkedTrack,
               uncheckedTrackColor: uncheckedTrack,
               uncheckedThumbColor: uncheckedThumb,
-              uncheckedBorderColor: uncheckedThumb,
+              uncheckedBorderColor: offBorder,
               disabledCheckedTrackColor: checkedTrack,
               disabledCheckedThumbColor: checkedThumb,
               disabledCheckedBorderColor: checkedTrack,
               disabledUncheckedTrackColor: uncheckedTrack,
               disabledUncheckedThumbColor: uncheckedThumb,
-              disabledUncheckedBorderColor: uncheckedThumb,
+              disabledUncheckedBorderColor: offBorder,
             }}
           />
         </NativeThemeHost>

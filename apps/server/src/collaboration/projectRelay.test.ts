@@ -227,7 +227,11 @@ it.live(
       yield* c.command(initial);
       const proposed = yield* idle(c, origin);
       assert.include(proposed.rooms.find((r) => r.id === origin)?.title ?? "", "#1484");
+      const routed = proposed.relays?.find((r) => r.kind === "routed");
+      assert.equal(routed?.assigned, 1);
+      assert.equal(routed?.reported, 1);
       const mirror = proposed.relays?.find((r) => r.plan);
+      assert.equal(mirror?.reported, 0);
       assert.isDefined(mirror?.plan);
       const p = mirror!.plan!;
       assert.isTrue(
@@ -240,6 +244,8 @@ it.live(
       assert.equal(mirror!.target, p.seq);
       assert.equal(p.root, root);
       assert.deepEqual(project.plans[0], p);
+      assert.equal(project.rooms.find((r) => r.id === origin)?.lastAlert, "approval");
+      assert.isNull(project.rooms.find((r) => r.id === destination)?.lastAlert);
       for (const id of [origin, destination]) {
         assert.equal(project.rooms.find((r) => r.id === id)?.pending, 1);
         for (const action of ["archive", "delete"] as const) {
@@ -282,6 +288,7 @@ it.live(
       assert.isEmpty(fork.relays ?? []);
       assert.isEmpty(fork.plans);
       assert.equal(copied.pending, 0);
+      assert.isNull(copied.lastAlert);
       assert.isTrue(yield* Effect.isFailure(c.command({ ...approval, room: branchId })));
       assert.equal(stage, 3);
       const restored = yield* open;
@@ -292,6 +299,10 @@ it.live(
       assert.isDefined(final);
       assert.isOk(delivered.relays?.find((r) => r.plan?.seq === p.seq)?.plan?.approval);
       assert.isEmpty(delivered.rooms.flatMap((r) => r.approvals ?? []));
+      assert.deepEqual(
+        delivered.rooms.filter((r) => r.lastAlert === "reply").map((r) => r.id),
+        [origin],
+      );
       assert.equal(stage, 6);
       assert.equal(yield* fs.readFileString(file), "x>100");
       assert.equal(yield* fs.readFileString(path.join(p.target, "shipping.js")), "x>=100");
@@ -349,6 +360,10 @@ it.live("relays a failed project run once without retrying the work on reconnect
     const state = yield* idle(c, origin);
     assert.equal(attempts, 1);
     assert.lengthOf(state.relays?.filter((r) => r.kind === "error") ?? [], 1);
+    assert.deepEqual(
+      state.rooms.filter((r) => r.lastAlert === "error").map((r) => r.id),
+      [origin],
+    );
     const restarted = yield* open;
     yield* restarted.command(first);
     const after = yield* idle(restarted, origin);
@@ -562,6 +577,16 @@ it.live(
       assert.isTrue(yield* Effect.isFailure(c.command(request(destination, "请继续"))));
       yield* act("restore", destination);
       assert.deepEqual((yield* idle(c, origin)).relays, resumed.relays);
+      yield* act("delete", destination);
+      yield* c.command({ kind: "organize", action: "purge", rooms: [destination] });
+      const remaining = yield* idle(c, origin);
+      assert.isEmpty(remaining.relays ?? []);
+      assert.isFalse(remaining.rooms.some((r) => r.id === destination));
+      assert.deepEqual(
+        remaining.messages.map((m) => m.body),
+        resumed.messages.map((m) => m.body),
+      );
+      assert.isEmpty(yield* sql`PRAGMA foreign_key_check`);
     }).pipe(Effect.provide(fixtures)),
 );
 

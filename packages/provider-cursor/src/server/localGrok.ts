@@ -2,9 +2,16 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import { parse } from "smol-toml";
+import * as NodeReadline from "node:readline";
+import { parse, stringify } from "smol-toml";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
+import {
+  collaborationReader,
+  type CollaborationReader,
+} from "@t3tools/provider-core/server/mcpSession";
 import type { RunResult } from "@cursor/sdk";
-import { workThreadPrefix } from "@t3tools/contracts/collaboration";
+import { localGrokId, workThreadPrefix } from "@t3tools/contracts/collaboration";
 import {
   AUTH_PROBE_TIMEOUT_MS,
   resolveProviderProbeTimeoutMs,
@@ -19,6 +26,8 @@ import {
   type CursorAgentSdkRunner,
 } from "./CursorAgentSdk.ts";
 
+import { cursorSdkReasoningEffort } from "./sdkModel.ts";
+
 const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const modelName = /^[a-z0-9][a-z0-9_./:+-]{0,160}$/i;
 const offlinePolicy = `(version 1)
@@ -32,12 +41,13 @@ const offlinePolicy = `(version 1)
 (allow process-exec (literal (param "EXECUTABLE")))`;
 const policy = offlinePolicy + '\n(allow network-outbound (remote tcp (param "BACKEND")))';
 const CLI = "/usr/bin/sandbox-exec";
+const unsupportedPartial = new Error("当前 Grok Build 仅支持完整输出。");
 const fail = (message: string) =>
   new CursorAgentSdkRunnerError({ method: "grok-local", cause: new Error(message) });
 
 export function localModels(source: string) {
   const config = parse(source);
-  const targets = new Map<string, string>();
+  const targets = new Map<string, { backend: string; efforts: string[] }>();
   if (typeof config.model !== "object" || !config.model) return targets;
   for (const [slug, value] of Object.entries(config.model)) {
     if (
@@ -54,10 +64,25 @@ export function localModels(source: string) {
       ["127.0.0.1", "localhost"].includes(url.hostname) &&
       ["http:", "https:"].includes(url.protocol) &&
       url.port
-    )
-      targets.set(slug, "localhost:" + url.port);
+    ) {
+      const efforts: string[] =
+        "reasoning_efforts" in value && Array.isArray(value.reasoning_efforts)
+          ? value.reasoning_efforts.filter(
+              (level: unknown): level is string =>
+                typeof level === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(level),
+            )
+          : [];
+      targets.set(slug, { backend: "localhost:" + url.port, efforts: [...new Set(efforts)] });
+    }
   }
   return targets;
+}
+
+// 未选择时由 CLI 采用本机默认档位，旧会话的请求和缓存键保持不变。
+export function grokEffortArgs(allowed: readonly string[], effort: string | undefined) {
+  if (effort === undefined) return [];
+  if (!allowed.includes(effort)) throw new Error("Grok Build 当前模型不支持该推理等级。");
+  return ["--reasoning-effort", effort];
 }
 
 export async function readGrok(home: string, binaryPath?: string) {
@@ -84,6 +109,62 @@ export async function readGrok(home: string, binaryPath?: string) {
   }
 }
 
+const readerTools = ["chorus__collaboration_files", "chorus__collaboration_read"];
+const allowedTools = ["use_tool", ...readerTools];
+
+// 项目会话只转交所选模型的连接参数。本机密钥与本轮凭证由原生 CLI 在进程内展开。
+export function grokProjectConfig(source: string, slug: string, reader: CollaborationReader) {
+  const { model, models } = parse(source);
+  const chosen =
+    typeof model === "object" && model && !Array.isArray(model)
+      ? Object.entries(model).find(([key]) => key === slug)?.[1]
+      : undefined;
+  if (
+    !chosen ||
+    typeof chosen !== "object" ||
+    Array.isArray(chosen) ||
+    !("base_url" in chosen) ||
+    typeof chosen.base_url !== "string" ||
+    !localModels(source).has(slug)
+  )
+    throw new Error("模型配置不可用。");
+  const apiKey = "api_key" in chosen && typeof chosen.api_key === "string" ? chosen.api_key : "";
+  const defaults =
+    typeof models === "object" &&
+    models &&
+    "default_reasoning_effort" in models &&
+    typeof models.default_reasoning_effort === "string"
+      ? { default_reasoning_effort: models.default_reasoning_effort }
+      : {};
+  const settings = Object.fromEntries(
+    Object.entries(chosen).filter(([key]) =>
+      [
+        "model",
+        "name",
+        "api_backend",
+        "base_url",
+        "context_window",
+        "reasoning_efforts",
+        "max_completion_tokens",
+      ].includes(key),
+    ),
+  );
+  return {
+    config: stringify({
+      models: { default: slug, ...defaults },
+      model: { [slug]: { ...settings, ...(apiKey ? { api_key: "${CHORUS_MODEL_KEY}" } : {}) } },
+      mcp_servers: {
+        chorus: {
+          url: reader.endpoint,
+          enabled: true,
+          headers: { Authorization: "${CHORUS_MCP_TOKEN}" },
+        },
+      },
+    }),
+    env: { CHORUS_MODEL_KEY: apiKey, CHORUS_MCP_TOKEN: reader.authorizationHeader },
+  };
+}
+
 const number = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const status = Schema.Struct({
   type: Schema.Literal("system"),
@@ -91,7 +172,9 @@ const status = Schema.Struct({
   model: Schema.String,
   tools: Schema.Array(Schema.String),
   skills: Schema.Array(Schema.Unknown),
-  mcp_servers: Schema.Array(Schema.Struct({ status: Schema.String })),
+  mcp_servers: Schema.Array(
+    Schema.Struct({ status: Schema.String, name: Schema.optional(Schema.String) }),
+  ),
 });
 const reply = Schema.Struct({
   type: Schema.Literal("result"),
@@ -114,29 +197,175 @@ const parseLine = Schema.decodeUnknownSync(
 const parseStart = Schema.decodeUnknownSync(Schema.fromJsonString(status));
 const parseReply = Schema.decodeUnknownSync(Schema.fromJsonString(reply));
 
+function verifyGrokStart(
+  line: string | undefined,
+  session: string,
+  model: string,
+  project: boolean,
+) {
+  const init = parseStart(line);
+  // 加载较慢时 CLI 先发布动态分发工具。后续每个 use_tool 仍按实际目标校验。
+  const pendingReader =
+    init.mcp_servers[0]?.status === "pending" &&
+    init.tools.length === 1 &&
+    init.tools[0] === "use_tool";
+  if (
+    init.session_id !== session ||
+    init.model !== model ||
+    init.skills.length ||
+    (project
+      ? init.tools.some((name) => !allowedTools.includes(name)) ||
+        (!pendingReader && !readerTools.every((name) => init.tools.includes(name))) ||
+        init.mcp_servers.length !== 1 ||
+        init.mcp_servers[0]?.name !== "chorus" ||
+        !["pending", "connected", "ready"].includes(init.mcp_servers[0].status)
+      : init.tools.length ||
+        init.mcp_servers.some(
+          (server) => !["failed", "disabled", "pending"].includes(server.status),
+        ))
+  )
+    throw new Error("Grok Build 未确认受限会话。");
+}
+
+const projectMessage = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      session_id: Schema.String,
+      parent_tool_use_id: Schema.Null,
+      message: Schema.Struct({
+        content: Schema.Array(
+          Schema.Union([
+            Schema.Struct({ type: Schema.Literals(["text", "thinking", "redacted_thinking"]) }),
+            Schema.Struct({
+              type: Schema.Literal("tool_use"),
+              name: Schema.String,
+              id: Schema.String,
+              input: Schema.Struct({ tool_name: Schema.optional(Schema.String) }),
+            }),
+            Schema.Struct({ type: Schema.Literal("tool_result"), tool_use_id: Schema.String }),
+          ]),
+        ),
+      }),
+    }),
+  ),
+);
+function checkProjectMessage(line: string, session: string, pending: Set<string>) {
+  const { session_id, message } = projectMessage(line);
+  const type = parseLine(line).type;
+  if (session_id !== session || (type !== "user" && type !== "assistant"))
+    throw new Error("Grok Build 会话不匹配。");
+  for (const item of message.content) {
+    if (item.type === "tool_result") {
+      if (type !== "user" || !pending.delete(item.tool_use_id))
+        throw new Error("Grok Build 未匹配只读工具响应。");
+    } else if (type !== "assistant") throw new Error("Grok Build 收到额外输入。");
+    else if (item.type === "tool_use") {
+      if (
+        !allowedTools.includes(item.name) ||
+        (item.name === "use_tool" && !readerTools.includes(item.input.tool_name ?? "")) ||
+        pending.has(item.id)
+      )
+        throw new Error("Grok Build 返回了未授权工具。");
+      pending.add(item.id);
+    }
+  }
+}
+
+const parsePartial = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      session_id: Schema.String,
+      parent_tool_use_id: Schema.Null,
+      event: Schema.Union([
+        Schema.Struct({
+          type: Schema.Literals([
+            "message_start",
+            "message_delta",
+            "message_stop",
+            "content_block_stop",
+          ]),
+        }),
+        Schema.Struct({
+          type: Schema.Literal("content_block_start"),
+          content_block: Schema.Struct({ type: Schema.Literals(["text", "thinking", "tool_use"]) }),
+        }),
+        Schema.Struct({
+          type: Schema.Literal("content_block_delta"),
+          delta: Schema.Union([
+            Schema.Struct({ type: Schema.Literal("text_delta"), text: Schema.String }),
+            Schema.Struct({
+              type: Schema.Literals(["thinking_delta", "signature_delta", "input_json_delta"]),
+            }),
+          ]),
+        }),
+      ]),
+    }),
+  ),
+);
+type OnText = (text: string) => Promise<void>;
+
+// 保留完整回执走原校验。仅转发受限会话的顶层正文，不将思考、工具或子会话送入聊天。
+export async function grokTranscript(
+  lines: AsyncIterable<string>,
+  session: string,
+  model: string,
+  onText: OnText,
+  project = false,
+) {
+  const receipt: string[] = [];
+  for await (const line of lines) {
+    if (!line.trim()) continue;
+    if (!receipt.length) verifyGrokStart(line, session, model, project);
+    const type = parseLine(line).type;
+    if (type !== "stream_event") {
+      if (
+        receipt.length &&
+        type !== "assistant" &&
+        type !== "result" &&
+        !(project && type === "user")
+      )
+        throw new Error("Grok Build 返回非文本事件。");
+      receipt.push(line);
+      continue;
+    }
+    const frame = parsePartial(line);
+    if (frame.session_id !== session) throw new Error("Grok Build 会话不匹配。");
+    const event = frame.event;
+    if (
+      !project &&
+      ((event.type === "content_block_start" && event.content_block.type === "tool_use") ||
+        (event.type === "content_block_delta" && event.delta.type === "input_json_delta"))
+    )
+      throw new Error("Grok Build 返回非文本事件。");
+    if (
+      event.type === "content_block_delta" &&
+      event.delta.type === "text_delta" &&
+      event.delta.text
+    )
+      await onText(event.delta.text);
+  }
+  return receipt.join("\n");
+}
+
 export function grokResult(
   output: string,
   session: string,
   model: string,
   run: string,
   statusOnly = false,
+  project = false,
 ): RunResult {
   const lines = output
     .trim()
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  const init = parseStart(lines[0]);
-  if (
-    init.session_id !== session ||
-    init.model !== model ||
-    init.tools.length ||
-    init.skills.length ||
-    init.mcp_servers.some((server) => !["failed", "disabled", "pending"].includes(server.status))
-  )
-    throw new Error("Grok Build 未确认受限会话。");
+  verifyGrokStart(lines[0], session, model, project);
+  const pending = new Set<string>();
   for (const line of lines.slice(1, -1))
-    if (parseLine(line).type !== "assistant") throw new Error("Grok Build 返回非文本事件。");
+    if (project) checkProjectMessage(line, session, pending);
+    else if (parseLine(line).type !== "assistant") throw new Error("Grok Build 返回非文本事件。");
+  if (pending.size) throw new Error("Grok Build 只读工具回执不完整。");
   const end = parseReply(lines.at(-1));
   if (end.is_error || end.session_id !== session || !end.result.trim())
     throw new Error("Grok Build 未返回有效交付。");
@@ -214,23 +443,30 @@ type Request = {
   model: string;
   run: string;
   text?: string;
+  effort?: string | undefined;
   fullPrompt?: string;
   context?: NativeContext;
+  reader?: CollaborationReader | undefined;
   signal: AbortSignal;
+  onText?: OnText;
 };
 async function invoke({
   install,
   root,
   session,
   model,
+  effort,
   run,
   text,
   fullPrompt,
   context,
+  reader,
   signal,
+  onText,
 }: Request) {
-  const backend = install.models.get(model);
-  if (!backend || !id.test(session) || signal.aborted) throw new Error("Grok Build 模型不可用。");
+  const target = install.models.get(model);
+  if (!target || !id.test(session) || signal.aborted) throw new Error("Grok Build 模型不可用。");
+  const effortArgs = grokEffortArgs(target.efforts, effort);
   const directory = NodePath.join(root, session);
   await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
   const work = await NodeFSP.realpath(directory);
@@ -248,10 +484,13 @@ async function invoke({
     (stat) => stat.isDirectory(),
     () => false,
   );
-  // 进程异常退出后只清理本会话的临时链接，不写入用户的 Grok 目录。
-  if ((await NodeFSP.lstat(link).catch(() => undefined))?.isSymbolicLink())
-    await NodeFSP.unlink(link);
-  await NodeFSP.symlink(install.config, link);
+  // 只清理隔离目录里的本轮配置，不能写回本机配置。
+  await NodeFSP.rm(link, { force: true });
+  const isolated = reader
+    ? grokProjectConfig(await NodeFSP.readFile(install.config, "utf8"), model, reader)
+    : undefined;
+  if (isolated) await NodeFSP.writeFile(link, isolated.config, { flag: "wx", mode: 0o600 });
+  else await NodeFSP.symlink(install.config, link);
   try {
     await NodeFSP.rm(prompt, { force: true });
     // /status 只检查 CLI 实际启用的能力。即使旧版把它当普通消息，也不能联网。
@@ -266,28 +505,35 @@ async function invoke({
         ? fullPrompt
         : text;
     await NodeFSP.writeFile(prompt, body ?? "/status", { flag: "wx", mode: 0o600 });
-    // 空的 --tools 在 CLI 中代表开放全部工具。先设白名单，再禁用白名单和工具发现入口。
+    // 空的 --tools 会开放全部工具。Read 禁令也会拒绝 search_tool，直接提供受限 MCP 参数。
     const args = [
       "-D",
       "WORK=" + work,
       "-D",
       "EXECUTABLE=" + install.exe,
       "-D",
-      "CONFIG=" + install.config,
+      "CONFIG=" + (reader ? link : install.config),
       "-D",
-      "BACKEND=" + backend,
+      "BACKEND=" + target.backend,
+      ...(reader ? ["-D", "READER=localhost:" + reader.port] : []),
       "-p",
-      statusOnly ? offlinePolicy : policy,
+      statusOnly
+        ? offlinePolicy
+        : reader
+          ? policy + '\n(allow network-outbound (remote tcp (param "READER")))'
+          : policy,
       install.exe,
       "--system-prompt-override",
-      "按当前会话的要求回复。仅处理收到的文字，不使用工具，不声称做过没有做的操作。",
+      reader
+        ? "按当前会话要求回复。只用 use_tool，tool_name 为 chorus__collaboration_files（列路径，可选 contains、offset）或 chorus__collaboration_read（必填 file 相对路径，可选 contains 筛选文本、startLine 起始行）。参数放在 tool_input 里。只报告实际查到的结果。"
+        : "按当前会话的要求回复。仅处理收到的文字，不使用工具，不声称做过没有做的操作。",
       "--cwd",
       cwd,
       "--verbatim",
       "--tools",
       "read_file",
       "--disallowed-tools",
-      "read_file,search_tool,use_tool,Agent",
+      reader ? "read_file,search_tool,Agent" : "read_file,search_tool,use_tool,Agent",
       "--deny",
       "Read",
       "--deny",
@@ -300,24 +546,27 @@ async function invoke({
       "--no-plan",
       "--no-subagents",
       "--disable-web-search",
-      "--max-turns",
-      "1",
+      ...(reader ? readerTools.flatMap((name) => ["--allow", name]) : ["--max-turns", "1"]),
       "--model",
       model,
+      ...effortArgs,
       resume ? "--resume" : "--session-id",
       session,
       "--output-format",
       "streaming-messages-json",
+      ...(onText ? ["--include-partial-messages"] : []),
       "--prompt-file",
       prompt,
     ];
     const output = await new Promise<string>((resolve, reject) => {
+      let transcript: Promise<string> | undefined;
       const child = NodeChildProcess.execFile(
         CLI,
         args,
         {
           cwd,
           env: {
+            ...isolated?.env,
             HOME: home,
             GROK_HOME: grok,
             GROK_WORKFLOWS: "0",
@@ -334,19 +583,40 @@ async function invoke({
           killSignal: "SIGKILL",
           encoding: "utf8",
         },
-        (error, out) => {
+        (error, out, stderr) => {
           signal.removeEventListener("abort", stop);
-          if (error || signal.aborted) reject(new Error("Grok Build 运行未成功。"));
-          else resolve(out);
+          if (
+            statusOnly &&
+            onText &&
+            !out &&
+            error?.code === 2 &&
+            /unexpected argument .--include-partial-messages/u.test(stderr)
+          )
+            reject(unsupportedPartial);
+          else if (error || signal.aborted) reject(new Error("Grok Build 运行未成功。"));
+          else resolve(transcript ?? out);
         },
       );
       function stop() {
         child.kill("SIGKILL");
       }
+      if (onText && child.stdout) {
+        transcript = grokTranscript(
+          NodeReadline.createInterface({ input: child.stdout }),
+          session,
+          model,
+          onText,
+          !!reader,
+        ).catch((cause) => {
+          stop();
+          reject(cause);
+          return "";
+        });
+      }
       signal.addEventListener("abort", stop, { once: true });
       if (signal.aborted) stop();
     });
-    const result = grokResult(output, session, model, run, statusOnly);
+    const result = grokResult(output, session, model, run, statusOnly, !!reader);
     if (context) {
       const next = await grokCheckpoint(history);
       if (next && next.turnCount === (previous?.turnCount ?? 0) + 1)
@@ -358,7 +628,7 @@ async function invoke({
   }
 }
 
-// 异常退出可能来不及清理本轮输入和临时配置链接。只碰私有目录中这两个文件，保留原生会话历史。
+// 异常退出可能来不及清理本轮输入和临时配置。只碰私有目录中这两个文件，保留原生会话历史。
 const initialized = new Set<string>();
 export async function clearGrokInputs(root: string) {
   if (initialized.has(root)) return;
@@ -368,18 +638,18 @@ export async function clearGrokInputs(root: string) {
     const dir = NodePath.join(root, entry.name);
     await NodeFSP.rm(NodePath.join(dir, "input"), { force: true });
     const config = NodePath.join(dir, "home", ".grok", "config.toml");
-    if ((await NodeFSP.lstat(config).catch(() => undefined))?.isSymbolicLink())
-      await NodeFSP.unlink(config);
+    await NodeFSP.rm(config, { force: true });
   }
 }
 export function makeGrokRunner(
   home: string,
   root: string,
   random: SecureRandom.SecureRandom["Service"],
+  readSession: McpProviderSessions["Service"]["read"],
   binaryPath?: string,
 ): CursorAgentSdkRunner["Service"] {
   const check = Semaphore.makeUnsafe(1);
-  let verified: string | undefined;
+  let verified: { key: string; streaming: boolean } | undefined;
   return {
     assertComplete: Effect.void,
     open: Effect.fn("LocalGrok.open")(function* (input) {
@@ -402,6 +672,13 @@ export function makeGrokRunner(
           request.options?.mcpServers
         )
           return yield* fail("本机 Grok Build 只接受明确指定模型的文本请求。");
+        const reader = collaborationReader(
+          yield* readSession(input.threadId),
+          input.threadId,
+          ProviderInstanceId.make(localGrokId),
+        );
+        if (!reader && !input.threadId.includes("-limited-"))
+          return yield* fail("未取得当前工作会话的只读工具授权。");
         if (request.onPromptReady)
           yield* request.onPromptReady.pipe(
             Effect.mapError(
@@ -433,35 +710,45 @@ export function makeGrokRunner(
             const install = yield* Effect.promise(() => readGrok(home, binaryPath));
             if (!install?.models.has(model)) return yield* fail("Grok Build 模型不可用。");
             const key = install.stamp + ":" + model;
-            if (verified !== key) {
+            if (verified?.key !== key) {
               const pilot = yield* random.uuidV4();
-              yield* run(async (signal) => {
+              const streaming = yield* run(async (signal) => {
+                const probe = { install, root, session: pilot, run: pilot, model, signal };
                 try {
-                  await invoke({
-                    install,
-                    root,
-                    session: pilot,
-                    run: pilot,
-                    model,
-                    signal,
-                  });
+                  await invoke({ ...probe, onText: async () => {} });
+                  return true;
+                } catch (cause) {
+                  // 仅离线 /status 可降级，真实会话从不重发。
+                  if (cause !== unsupportedPartial) throw cause;
+                  await invoke(probe);
+                  return false;
                 } finally {
                   await NodeFSP.rm(NodePath.join(root, pilot), { recursive: true, force: true });
                 }
               });
-              verified = key;
+              verified = { key, streaming };
             }
-            return install;
+            return { install, streaming: verified.streaming };
           }),
         );
+        const onDelta = request.onDelta;
+        const runtime = yield* Effect.context();
         const wait = ready.pipe(
-          Effect.flatMap((install) =>
+          Effect.flatMap(({ install, streaming }) =>
             run((signal) =>
               invoke({
                 install,
                 root,
                 session,
                 run: runId,
+                reader,
+                ...(streaming && onDelta
+                  ? {
+                      onText: (body: string) =>
+                        Effect.runPromiseWith(runtime)(onDelta({ type: "text-delta", text: body })),
+                    }
+                  : {}),
+                effort: request.options?.model && cursorSdkReasoningEffort(request.options.model),
                 text,
                 ...(request.fullPrompt === undefined ? {} : { fullPrompt: request.fullPrompt }),
                 context,

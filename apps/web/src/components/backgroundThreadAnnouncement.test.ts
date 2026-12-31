@@ -69,6 +69,18 @@ describe("nextBackgroundThreadAnnouncement", () => {
     ]);
   });
 
+  it("keeps work thread requests but leaves the current room to announce completion", () => {
+    expect(
+      speak([
+        { threads: [login()] },
+        { threads: [login({ roomVisible: true, request: "input" })] },
+        { threads: [login({ roomVisible: true, runStatus: "completed" })] },
+        { threads: [login({ runStatus: "completed" })] },
+        { threads: [login({ runId: secondRun, runStatus: "failed" })] },
+      ]),
+    ).toEqual(["Needs your input: Fix login redirect", "Failed: Fix login redirect"]);
+  });
+
   it("announces each run's ending once", () => {
     expect(
       speak([

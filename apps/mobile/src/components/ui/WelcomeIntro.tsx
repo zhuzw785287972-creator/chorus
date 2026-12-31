@@ -1,4 +1,6 @@
 import { Image, type ImageRef } from "expo-image";
+import { isChorus } from "../../lib/mobileBranding";
+import { T3_CODE_BRAND_MARK_SOURCE } from "../brandAssets";
 import {
   useEffect,
   useLayoutEffect,
@@ -143,6 +145,19 @@ function SplashLift({
 }
 
 export function WelcomeIntro({ children }: { children: ReactNode }) {
+  if (!isChorus) return <AnimatedIntro>{children}</AnimatedIntro>;
+  return (
+    <View className="w-full max-w-[432px] items-center px-6">
+      <Image
+        source={T3_CODE_BRAND_MARK_SOURCE}
+        style={{ width: 112, height: 112, marginBottom: 24 }}
+      />
+      {children}
+    </View>
+  );
+}
+
+function AnimatedIntro({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const availableHeight = window.height - insets.top - insets.bottom;

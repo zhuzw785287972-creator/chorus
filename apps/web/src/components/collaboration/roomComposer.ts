@@ -1,3 +1,5 @@
+import { resolveComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
+import { memberAt, roomRecipients } from "@t3tools/client-runtime/collaboration-chat";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import {
   getProviderSkillsForSlashMenu,
@@ -23,29 +25,24 @@ import type { ComposerCommandItem } from "../chat/ComposerCommandMenu";
 import { searchSlashCommandItems } from "../chat/composerSlashCommandSearch";
 import { useProviderWorkspaceSnapshotRefresh } from "../chat/useProviderWorkspaceSnapshotRefresh";
 
+export { roomRecipients };
+
+// 只用于用户点名补充的执行。普通群消息仍由助理调度。
+export function roomFollowUp(
+  behavior: "queue" | "steer",
+  queueOnly: boolean,
+  queued?: boolean,
+  alternate = false,
+) {
+  const mode = resolveComposerDispatchMode({
+    running: true,
+    activeTurnDefault: queued === undefined ? behavior : queued ? "queue" : "steer",
+    canSteer: !queueOnly,
+    alternateModifier: alternate,
+  });
+  return mode === "steer" ? "steer" : "queue";
+}
 type Person = { readonly id: string; readonly name: string };
-const separator = /^[\s,，、:：]+/u;
-
-function memberAt<T extends Person>(text: string, members: readonly T[]) {
-  return members.find(
-    (p) =>
-      text.startsWith("@" + p.name) &&
-      (text.length === p.name.length + 1 || separator.test(text.slice(p.name.length + 1))),
-  );
-}
-
-// 只认消息开头连续的收件人，引用、代码和正文里的 @ 不会触发派工。
-export function roomRecipients<T extends Person>(text: string, byName: readonly T[]) {
-  const recipients: T[] = [];
-  let body = text.trimStart();
-  while (body.startsWith("@")) {
-    const found = memberAt(body, byName);
-    if (!found) break;
-    if (!recipients.some((p) => p.id === found.id)) recipients.push(found);
-    body = body.slice(1 + found.name.length).replace(separator, "");
-  }
-  return { recipients, body, start: text.length - body.length };
-}
 
 export function roomTrigger(
   text: string,

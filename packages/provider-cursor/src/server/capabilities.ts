@@ -115,7 +115,7 @@ export const localCapabilities = {
     supportsSteeringByInterruptRestart: false,
   },
   streaming: {
-    streamsAssistantText: false,
+    streamsAssistantText: true,
     streamsReasoning: false,
     streamsToolOutput: false,
     streamsPlanText: false,
@@ -126,7 +126,7 @@ export const localCapabilities = {
     emitsToolStarted: false,
     emitsToolCompleted: false,
     emitsToolOutput: false,
-    supportsMcpTools: false,
+    supportsMcpTools: true,
     supportsDynamicToolCallbacks: false,
     supportsBackgroundWait: false,
   },

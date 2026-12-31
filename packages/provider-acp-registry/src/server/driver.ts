@@ -743,7 +743,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               probe === "login"
                 ? "请在本机 OMP 完成登录后刷新。"
                 : ready
-                  ? "沿用本机 OMP 配置，限文字与指定文件。"
+                  ? result.project
+                    ? "沿用本机 OMP 配置，可按授权只读项目，附件限文本。"
+                    : "沿用本机 OMP 配置，限文字与指定文件。"
                   : installed
                     ? "已找到 OMP，未检测到可隔离使用的本机模型。请检查 Bun 版本与本机模型配置。"
                     : "未检测到 OMP。",
@@ -751,7 +753,8 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           setup: { canInstall: false, canAuthenticate: false },
           models: ready ? modelsFromDiscovery(result, []) : [],
           supportsTextGeneration: false,
-          collaborationAccess: "brief" as const,
+          collaborationAccess: result?.project ? ("project" as const) : ("brief" as const),
+          collaborationFeatures: { textAttachmentsOnly: true, steering: result?.steering === true },
         };
       });
       const snapshot = yield* makeManagedServerProvider<

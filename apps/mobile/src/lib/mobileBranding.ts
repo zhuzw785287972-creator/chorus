@@ -1,3 +1,6 @@
+export const isChorus = process.env.EXPO_PUBLIC_CHORUS === "1";
+export const mobileProduct = isChorus ? "Chorus" : "T3 Code";
+
 export type MobileStageLabel = "Dev" | "Nightly";
 
 export function resolveMobileStageLabel(appVariant: unknown): MobileStageLabel | null {

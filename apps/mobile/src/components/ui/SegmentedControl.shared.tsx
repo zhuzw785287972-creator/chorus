@@ -1,3 +1,4 @@
+import { isChorus } from "../../lib/mobileBranding";
 import { useState } from "react";
 import { I18nManager, Platform, Pressable, View } from "react-native";
 import Animated, {
@@ -101,6 +102,8 @@ export function SegmentedControl<Value extends string | number>(
     Platform.OS,
     themeId,
   );
+  const touchTabs =
+    isChorus && Platform.OS === "android" && props.role === "tab" && props.size !== "compact";
   const minHeight = props.size === "compact" ? 32 : Platform.OS === "android" ? 40 : 36;
 
   return (
@@ -135,16 +138,23 @@ export function SegmentedControl<Value extends string | number>(
       </View>
       <View
         onLayout={(event) => setLayout(event.nativeEvent.layout)}
-        className="flex-row rounded-full p-[3px]"
-        style={{
-          minHeight,
-          backgroundColor: trackColor,
-        }}
+        className={touchTabs ? "flex-row px-[3px]" : "flex-row rounded-full p-[3px]"}
+        style={touchTabs ? undefined : { minHeight, backgroundColor: trackColor }}
       >
+        {touchTabs ? (
+          <View
+            pointerEvents="none"
+            className="absolute inset-x-0 inset-y-1 rounded-full"
+            style={{ backgroundColor: trackColor }}
+          />
+        ) : null}
         {selectedIndex >= 0 && width > 0 ? (
           <Animated.View
             pointerEvents="none"
-            className="absolute bottom-[3px] start-[3px] top-[3px] rounded-full"
+            className={cn(
+              "absolute start-[3px] rounded-full",
+              touchTabs ? "inset-y-[7px]" : "inset-y-[3px]",
+            )}
             style={[
               {
                 backgroundColor: selectedColor,
@@ -168,7 +178,7 @@ export function SegmentedControl<Value extends string | number>(
                 "items-center justify-center rounded-full px-2 py-1 active:opacity-70",
               )}
               style={{
-                minHeight: minHeight - 6,
+                minHeight: touchTabs ? 48 : minHeight - 6,
                 ...(segmentWidth !== undefined ? { width: segmentWidth } : undefined),
               }}
             >

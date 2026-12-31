@@ -1,4 +1,4 @@
-import { resolveThreadListSection } from "@t3tools/client-runtime/state/thread-list";
+export { roomSections } from "@t3tools/client-runtime/collaboration-chat";
 import type { CollaborationState } from "@t3tools/contracts/collaboration";
 import type { Draft } from "./Workspace";
 
@@ -48,39 +48,4 @@ function pristineRoom(room: Room, active: readonly string[], draft?: Draft) {
     !draft?.targetRoom &&
     !draft?.prepareWorktree
   );
-}
-
-export function roomSections(
-  rooms: readonly Room[],
-  active: ReadonlySet<string>,
-  workingFirst: boolean,
-  now: number,
-) {
-  const sections: Record<ReturnType<typeof resolveThreadListSection>, Room[]> = {
-    pinned: [],
-    working: [],
-    active: [],
-    snoozed: [],
-    settled: [],
-  };
-  const groups = new Map<string, Room[]>();
-  for (const room of rooms) {
-    const section = resolveThreadListSection({
-      snoozed: !!room.snoozedUntil && Date.parse(room.snoozedUntil) > now,
-      settled: !!room.done,
-      pinned: !!room.pinned,
-      working: workingFirst && !room.group && active.has(room.id),
-    });
-    // 与原生列表一致，分组按首个成员的位置显示，单独完成或稍后处理的会话离开分组。
-    if (room.group && (section === "pinned" || section === "active")) {
-      const group = groups.get(room.group);
-      if (group) {
-        group.push(room);
-        continue;
-      }
-      groups.set(room.group, [room]);
-    }
-    sections[section].push(room);
-  }
-  return { ...sections, groups };
 }

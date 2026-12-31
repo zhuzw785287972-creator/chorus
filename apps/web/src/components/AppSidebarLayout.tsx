@@ -118,14 +118,13 @@ function readWindowFullscreen(): boolean {
   return windowFullscreenSnapshot;
 }
 
-function readInitialThreadSidebarWidth(): number {
+function readInitialThreadSidebarWidth(): number | null {
   try {
-    return resolveInitialThreadSidebarWidth(
-      getLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, Schema.Finite),
-    );
+    const saved = getLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, Schema.Finite);
+    return saved == null ? null : resolveInitialThreadSidebarWidth(saved);
   } catch (error) {
     console.error("Could not read persisted thread sidebar width.", error);
-    return resolveInitialThreadSidebarWidth(null);
+    return null;
   }
 }
 
@@ -443,6 +442,18 @@ export function AppSidebarLayout({
   // The rendered route, not the location: a navigation moves the location one commit before
   // its route renders, and suppressing from there rendered the outgoing thread once more.
   const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
+  // 设置和用量是覆盖层，底下的会话、消息位置和侧栏宽度都跟随同一个路由。
+  const route = useMatches({
+    select: (matches) => matches.find((m) => m.routeId === "/_chat/collaboration")?.search,
+  });
+  const [background, setBackground] = useState(route);
+  const collaboration = isAppModalPage(renderedPathname) ? background : route;
+  if (
+    background?.room !== collaboration?.room ||
+    background?.messageSeq !== collaboration?.messageSeq
+  ) {
+    setBackground(collaboration);
+  }
   const panelAnimationsSuppressed = usePanelNavigationSuppression(
     renderedPathname,
     panelAnimationsActive,
@@ -462,7 +473,7 @@ export function AppSidebarLayout({
     } catch (error) {
       console.error("Could not clear persisted thread sidebar width.", error);
     }
-    setSidebarWidth(resolveInitialThreadSidebarWidth(null));
+    setSidebarWidth(null);
   };
   const isWindowFullscreen = useSyncExternalStore(
     subscribeToWindowFullscreen,
@@ -473,8 +484,11 @@ export function AppSidebarLayout({
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
+  const defaultWidth = collaboration
+    ? Math.min(278, Math.max(226, viewportWidth * 0.187))
+    : resolveInitialThreadSidebarWidth(null);
   const sidebarProviderStyle = {
-    "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
+    "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth ?? defaultWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
   } as CSSProperties;
@@ -490,7 +504,7 @@ export function AppSidebarLayout({
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        <CompanyWorkspace enabled={showSidebar}>
+        <CompanyWorkspace enabled={showSidebar} conversation={collaboration}>
           {showSidebar ? (
             <>
               <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />

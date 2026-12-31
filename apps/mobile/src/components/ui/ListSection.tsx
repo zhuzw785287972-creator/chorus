@@ -1,3 +1,4 @@
+import { isChorus } from "../../lib/mobileBranding";
 import { MOBILE_SHAPE } from "../../lib/designTokens";
 import { Children, Fragment, isValidElement, useEffect, type ReactNode } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
@@ -25,13 +26,16 @@ export function ListSection(props: {
         <View className="flex-row items-center justify-between gap-3">
           <View
             className={
-              Platform.OS === "android"
+              !isChorus && Platform.OS === "android"
                 ? "min-w-0 flex-1 flex-row items-center gap-2 px-4"
                 : "min-w-0 flex-1 flex-row items-center gap-2 px-2"
             }
           >
             {props.titleIcon}
-            <Text textRole="footnote" className="shrink font-t3-medium text-foreground-muted">
+            <Text
+              textRole={isChorus ? "label" : "footnote"}
+              className="shrink font-t3-medium text-foreground-muted"
+            >
               {props.title}
             </Text>
           </View>
@@ -39,15 +43,19 @@ export function ListSection(props: {
         </View>
       ) : null}
       <View
-        className="overflow-hidden border-continuous bg-grouped-card"
-        style={{ borderRadius: LIST_SECTION_RADIUS }}
+        className={
+          isChorus
+            ? "overflow-hidden rounded-[17px] border border-border bg-grouped-card"
+            : "overflow-hidden border-continuous bg-grouped-card"
+        }
+        style={isChorus ? undefined : { borderRadius: LIST_SECTION_RADIUS }}
       >
         {props.separated
           ? Children.toArray(props.children).map((row, index) => (
               <Fragment key={isValidElement(row) ? row.key : index}>
                 {index > 0 ? (
                   <View
-                    className="ml-4 bg-border-subtle"
+                    className={isChorus ? "mx-4 bg-border-subtle" : "ml-4 bg-border-subtle"}
                     style={{ height: StyleSheet.hairlineWidth }}
                   />
                 ) : null}
@@ -58,7 +66,10 @@ export function ListSection(props: {
       </View>
       {props.problem ? <SectionProblem message={props.problem} /> : null}
       {props.footer ? (
-        <Text textRole="footnote" className="px-4 text-foreground-muted">
+        <Text
+          textRole={isChorus ? "label" : "footnote"}
+          className={isChorus ? "px-2 text-foreground-muted" : "px-4 text-foreground-muted"}
+        >
           {props.footer}
         </Text>
       ) : null}

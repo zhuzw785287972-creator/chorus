@@ -96,6 +96,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.collaborationUsage]: AuthAccessWriteScope,
   [WS_METHODS.collaborationSearch]: AuthAccessWriteScope,
   [WS_METHODS.collaborationSubscribe]: AuthAccessWriteScope,
+  [WS_METHODS.collaborationDrafts]: AuthAccessWriteScope,
+  [WS_METHODS.collaborationSaveDraft]: AuthAccessWriteScope,
+  [WS_METHODS.collaborationLiveReply]: AuthAccessWriteScope,
   [WS_METHODS.collaborationCommand]: AuthAccessWriteScope,
   [WS_METHODS.homeWidgetsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.homeWidgetsApplyEdits]: AuthOrchestrationOperateScope,
@@ -159,6 +162,9 @@ export function clientRpcRequiredScopes(
       ? [AuthAccessWriteScope, AuthOrchestrationReadScope, AuthFilesystemReadScope]
       : [AuthAccessWriteScope, AuthOrchestrationOperateScope, AuthFilesystemWriteScope];
   }
+  if (method === WS_METHODS.collaborationDrafts || method === WS_METHODS.collaborationSaveDraft) {
+    return [AuthAccessWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+  }
   if (method === WS_METHODS.collaborationCommand) {
     if (
       input &&
@@ -173,6 +179,7 @@ export function clientRpcRequiredScopes(
   }
   if (
     method === WS_METHODS.collaborationSubscribe ||
+    method === WS_METHODS.collaborationLiveReply ||
     method === WS_METHODS.collaborationUsage ||
     method === WS_METHODS.collaborationSearch ||
     method === WS_METHODS.guestShareCreate

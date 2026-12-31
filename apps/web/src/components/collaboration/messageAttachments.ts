@@ -1,15 +1,11 @@
+import { validateChatSnapshotFiles } from "@t3tools/client-runtime/collaboration-chat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   getProviderAttachmentLimitError,
 } from "@t3tools/contracts/chatAttachment";
-import {
-  briefAttachmentError,
-  briefSnapshotText,
-  snapshotLengthError,
-  type MessageAttachment,
-} from "@t3tools/contracts/collaboration";
-import { getMessages, msg } from "gt-react";
+import { briefAttachmentError, type MessageAttachment } from "@t3tools/contracts/collaboration";
+import { getMessages, msg, type useGT } from "gt-react";
 import type { ComposerImageAttachment, ComposerFileAttachment } from "../../composerDraftStore";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
 import { prepareImageForAttachment } from "../../lib/imageCompression";
@@ -27,6 +23,7 @@ import { environmentServerConfigsAtom } from "../../state/server";
 import { readPreparedConnection } from "../../state/session";
 import {
   classifyComposerAttachmentFile,
+  normalizeComposerImageFileMimeType,
   composerFileAttachmentMimeType,
   environmentFileUploadLimit,
   fileAttachmentCapabilityBlockReason,
@@ -44,20 +41,7 @@ export function briefFileError(file: File) {
 export async function validateBriefAttachments(files: readonly File[], prompt: string) {
   const invalid = files.map(briefFileError).find(Boolean);
   if (invalid) return invalid;
-  const snapshots = [];
-  for (const file of files) {
-    const error = "当前收件人仅支持 UTF-8 文本附件，请检查文件编码。";
-    try {
-      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-        await file.arrayBuffer(),
-      );
-      if (text.includes("\0")) return error;
-      snapshots.push({ name: file.name, text });
-    } catch {
-      return error;
-    }
-  }
-  return snapshotLengthError(briefSnapshotText(prompt, snapshots).length);
+  return validateChatSnapshotFiles(files, prompt, (file) => file.arrayBuffer());
 }
 
 export async function withMessageAttachments(
@@ -131,4 +115,27 @@ export async function withMessageAttachments(
     // 服务器已将成功发送的附件复制到会话。失败时保留原始 File，重试时重新上传。
     for (const item of prepared) releaseAttachmentUpload(item.id);
   }
+}
+
+export function roomFilePicker(
+  gt: ReturnType<typeof useGT>,
+  selected: readonly File[],
+  briefRecipient: boolean,
+  save: (files: readonly File[]) => void,
+  setFailure: (error: string) => void,
+) {
+  return (files: FileList | readonly File[]) => {
+    const next = [...selected];
+    for (const file of files) {
+      if (next.includes(file)) continue;
+      if (!file.size) return setFailure(gt`不能上传空文件或文件夹，请选择文件。`);
+      const kind = classifyComposerAttachmentFile(file);
+      if (kind === "unsupported-image") return setFailure(gt`图片格式不受支持，请转换格式后再试。`);
+      next.push(kind === "image" ? normalizeComposerImageFileMimeType(file) : file);
+    }
+    if (next.length > 12 || next.some((f) => f.name.length > 255))
+      return setFailure(gt`每次最多 12 个文件，文件名不超过 255 字符。`);
+    setFailure(briefRecipient ? (next.map(briefFileError).find(Boolean) ?? "") : "");
+    save(next);
+  };
 }

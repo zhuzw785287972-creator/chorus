@@ -1,5 +1,7 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
+import { roomNotificationFeed } from "./ThreadNotificationCoordinator.logic";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type { AnyRouter } from "@tanstack/react-router";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -45,6 +47,10 @@ export function startBackgroundThreadAnnouncements(
     const liveEnvironmentIds = registry.get(liveShellEnvironmentIdsAtom);
     const now = new Date().toISOString();
     const snapshots: BackgroundThreadSnapshot[] = [];
+    const feed =
+      router.state.location.pathname === "/collaboration"
+        ? registry.get(roomNotificationFeed)
+        : null;
     for (const thread of threads) {
       // Subagents and side chats have no row of their own; their requests surface on the parent.
       if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) continue;
@@ -52,6 +58,10 @@ export function startBackgroundThreadAnnouncements(
       snapshots.push({
         key: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
         title: thread.title,
+        roomVisible:
+          !!feed?.room &&
+          feed.environmentId === thread.environmentId &&
+          thread.id.startsWith(workThreadPrefix + feed.room + "-"),
         ...resolveBackgroundThreadRequest(thread),
         runId: thread.latestRun?.runId ?? null,
         runStatus: resolveBackgroundThreadRunStatus(thread),

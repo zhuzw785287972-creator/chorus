@@ -11,6 +11,8 @@ import { setAgentAwarenessRelayTokenProvider } from "../agent-awareness/remoteRe
 import { requestConnectOnboarding } from "./connectOnboarding";
 import { restoreCloudComposerDrafts } from "../../state/use-composer-drafts";
 
+vi.mock("../../lib/mobileBranding", () => ({ isChorus: true }));
+
 vi.mock("@clerk/expo", () => ({
   ClerkProvider: vi.fn(),
   useAuth: vi.fn(),
@@ -20,11 +22,10 @@ vi.mock("@clerk/expo/token-cache", () => ({
   tokenCache: {},
 }));
 
-vi.mock("../../lib/runtime", () => ({
-  runtime: {
-    runPromiseExit: vi.fn(),
-  },
-}));
+vi.mock("../../lib/runtime", async () => {
+  const Exit = await import("effect/Exit");
+  return { runtime: { runPromiseExit: vi.fn(async () => Exit.succeed(undefined)) } };
+});
 
 vi.mock("../../connection/catalog", () => ({
   environmentCatalog: {
@@ -32,7 +33,10 @@ vi.mock("../../connection/catalog", () => ({
   },
 }));
 
-vi.mock("./cloud-drafts", () => ({ removeCloudEnvironments: {} }));
+vi.mock("./cloud-drafts", async () => {
+  const Effect = await import("effect/Effect");
+  return { removeCloudEnvironments: { run: () => Effect.void } };
+});
 vi.mock("./connectOnboarding", () => ({
   clearConnectOnboardingRequest: vi.fn(),
   requestConnectOnboarding: vi.fn(),
@@ -56,7 +60,10 @@ vi.mock("../agent-awareness/remoteRegistration", () => ({
   unregisterAgentAwarenessDeviceForCurrentUser: vi.fn(),
 }));
 
-type ClerkListener = (resources: { readonly user: { readonly id: string } | null }) => void;
+type ClerkListener = (resources: {
+  readonly client: { readonly id: string };
+  readonly user: { readonly id: string } | null;
+}) => void;
 
 function fakeClerk() {
   const listeners = new Set<ClerkListener>();
@@ -68,7 +75,8 @@ function fakeClerk() {
     },
   } as unknown as Parameters<typeof cloudAccountService.attach>[0];
   const emit = (userId: string | null) => {
-    for (const listener of listeners) listener({ user: userId === null ? null : { id: userId } });
+    for (const listener of listeners)
+      listener({ client: { id: "client_fixture" }, user: userId === null ? null : { id: userId } });
   };
   return { clerk, emit };
 }
@@ -94,6 +102,17 @@ describe("CloudAuthProvider relay account isolation", () => {
 });
 
 describe("cloudAccountService", () => {
+  it("activates discovery without a second setup sheet on Chorus sign-in", async () => {
+    const { clerk, emit } = fakeClerk();
+    using _detach = { [Symbol.dispose]: cloudAccountService.attach(clerk) };
+    emit(null);
+    emit("new-account");
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("new-account"),
+    );
+    expect(requestConnectOnboarding).not.toHaveBeenCalled();
+  });
+
   it("activates the signed-in account once its drafts are restored", async () => {
     const { clerk, emit } = fakeClerk();
     using _detach = { [Symbol.dispose]: cloudAccountService.attach(clerk) };

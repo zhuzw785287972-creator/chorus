@@ -1,14 +1,25 @@
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
-import { memo, useId } from "react";
+import { memo, useId, useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { saveMobilePreferences, mobilePreferencesAtom } from "../../../../state/preferences";
+import { useAtomCommand } from "../../../../state/use-atom-command";
+import { SegmentedControl } from "../../../../components/ui/SegmentedControl";
+import { SettingsRow } from "../../components/SettingsRow";
+import { SettingsSection } from "../../components/SettingsSection";
+import { SettingsSwitchRow } from "../../components/SettingsSwitchRow";
+import { Companion } from "../../../collaboration/Companion";
 import { Pressable, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { ScopedTheme, ScopedVariables } from "uniwind";
 
+import { T3_CHAT_THEME } from "@t3tools/shared/themePalettes";
 import { mixThemePreviewBase, THEME_PREVIEW_RENDER_SPECS } from "@t3tools/shared/themePreview";
 
 import { SymbolView } from "../../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../../components/ui/AppText";
 import {
+  DEFAULT_MOBILE_THEME_ID,
   getMobileThemePreviewColors,
   MOBILE_THEME_OPTIONS,
   type MobileThemeAppearance,
@@ -16,6 +27,7 @@ import {
   type MobileThemeIds,
   type MobileThemeMode,
 } from "../../../../lib/mobileTheme";
+import { isChorus, mobileProduct } from "../../../../lib/mobileBranding";
 import { getMobileUniwindThemeName } from "../../../../lib/mobileThemeRuntime";
 import type { MessageResolver } from "../../../../i18n/messages";
 import { cn } from "../../../../lib/cn";
@@ -32,6 +44,9 @@ function themeName(
   theme: { readonly id: string; readonly label: string },
   resolve: MessageResolver,
 ) {
+  if (theme.id === DEFAULT_MOBILE_THEME_ID) return mobileProduct;
+  if (isChorus && theme.id === T3_CHAT_THEME.id)
+    return resolve(msg({ context: "colour name, project icon colour" })`Rose`);
   const name = THEME_NAMES[theme.id];
   return name === undefined ? theme.label : resolve(name);
 }
@@ -321,47 +336,100 @@ export function ThemeAppearanceSection() {
     setThemeMode,
     themeIds,
     themeMode,
+    themeId,
     systemColorsAvailable,
   } = useAppearancePreferences();
 
+  const [showThemes, setShowThemes] = useState(false);
+  const active = MOBILE_THEME_OPTIONS.find((theme) => theme.id === themeId);
+  const save = useAtomCommand(saveMobilePreferences);
+  const reduce = useAtomValue(
+    mobilePreferencesAtom,
+    (result) => AsyncResult.isSuccess(result) && result.value.reduceMotion === true,
+  );
   return (
-    <View className="gap-6">
-      <View className="gap-2">
-        <SectionLabel>{gt`Color scheme`}</SectionLabel>
-        <View accessibilityRole="radiogroup" className="flex-row gap-2">
-          {APPEARANCE_MODES.map((mode) => (
-            <ModeCard
-              disabled={!isReady}
-              key={mode.id}
-              label={m(mode.label)}
-              mode={mode.id}
-              onPress={() => setThemeMode(mode.id)}
-              selected={mode.id === themeMode}
-              themeIds={themeIds}
+    <View className="gap-5">
+      {isChorus ? (
+        <>
+          <View className="gap-4 rounded-[19px] border border-border bg-grouped-card p-4">
+            <View className="max-w-[88%] self-end rounded-[17px] rounded-tr-[5px] bg-user-bubble px-3 py-2">
+              <Text className="text-sm text-user-bubble-foreground">{gt`Plan first. Wait for my approval.`}</Text>
+            </View>
+            <View className="flex-row items-center gap-2">
+              <Companion size={28} />
+              <Text className="shrink text-sm text-foreground">{gt`Okay, I’ll check the details first.`}</Text>
+            </View>
+          </View>
+          <View
+            pointerEvents={isReady ? "auto" : "none"}
+            className="rounded-[17px] border border-border bg-grouped-card px-2 py-1"
+          >
+            <SegmentedControl
+              role="tab"
+              options={APPEARANCE_MODES.map((mode) => ({ value: mode.id, label: m(mode.label) }))}
+              selected={themeMode}
+              onSelect={(id) => {
+                if (isReady) setThemeMode(id);
+              }}
+              variant="card"
             />
-          ))}
+          </View>
+          <SettingsSection title={gt`Motion & display`} separated>
+            <SettingsRow
+              icon="paintbrush"
+              label={gt`Themes`}
+              valuePosition="trailing"
+              value={active ? themeName(active, m) : themeId}
+              onPress={() => setShowThemes(!showThemes)}
+            />
+            <SettingsSwitchRow
+              label={gt`Reduce motion`}
+              disabled={!isReady}
+              value={reduce}
+              onValueChange={(value) => void save({ reduceMotion: value })}
+            />
+          </SettingsSection>
+        </>
+      ) : (
+        <View className="gap-2">
+          <SectionLabel>{gt`Color scheme`}</SectionLabel>
+          <View accessibilityRole="radiogroup" className="flex-row gap-2">
+            {APPEARANCE_MODES.map((mode) => (
+              <ModeCard
+                disabled={!isReady}
+                key={mode.id}
+                label={m(mode.label)}
+                mode={mode.id}
+                onPress={() => setThemeMode(mode.id)}
+                selected={mode.id === themeMode}
+                themeIds={themeIds}
+              />
+            ))}
+          </View>
         </View>
-      </View>
+      )}
 
-      <View className="gap-3">
-        <SectionLabel>{gt`Themes`}</SectionLabel>
-        <View className="flex-row flex-wrap gap-3">
-          {MOBILE_THEME_OPTIONS.filter(
-            (theme) => theme.id !== "material-you" || systemColorsAvailable,
-          ).map((theme) => (
-            <ThemeCard
-              disabled={!isReady}
-              key={theme.id}
-              label={themeName(theme, m)}
-              darkSelected={theme.id === themeIds.dark}
-              lightSelected={theme.id === themeIds.light}
-              onSelect={(appearance) => setThemeIdForAppearance(appearance, theme.id)}
-              onSelectBoth={() => setThemeIdForBothAppearances(theme.id)}
-              themeId={theme.id}
-            />
-          ))}
+      {(!isChorus || showThemes) && (
+        <View className="gap-3">
+          <SectionLabel>{gt`Themes`}</SectionLabel>
+          <View className="flex-row flex-wrap gap-3">
+            {MOBILE_THEME_OPTIONS.filter(
+              (theme) => theme.id !== "material-you" || systemColorsAvailable,
+            ).map((theme) => (
+              <ThemeCard
+                disabled={!isReady}
+                key={theme.id}
+                label={themeName(theme, m)}
+                darkSelected={theme.id === themeIds.dark}
+                lightSelected={theme.id === themeIds.light}
+                onSelect={(appearance) => setThemeIdForAppearance(appearance, theme.id)}
+                onSelectBoth={() => setThemeIdForBothAppearances(theme.id)}
+                themeId={theme.id}
+              />
+            ))}
+          </View>
         </View>
-      </View>
+      )}
     </View>
   );
 }

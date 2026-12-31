@@ -1,3 +1,4 @@
+import { mobileProduct } from "../../lib/mobileBranding";
 import * as Dialog from "../../components/ui/Dialog";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
@@ -44,6 +45,7 @@ import {
   AuthTerminalReadScope,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, MessageId, ThreadId, type RunId } from "@t3tools/contracts/baseSchemas";
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -755,8 +757,9 @@ function ThreadRouteContent(
     selectedEnvironmentConnection,
   } = useThreadSelection();
   useRememberThreadProject(selectedThreadProject);
+  const managed = selectedThread?.id.startsWith(workThreadPrefix);
   const canOperateThread = useEnvironmentScope(
-    selectedThread?.environmentId ?? null,
+    managed ? null : (selectedThread?.environmentId ?? null),
     AuthOrchestrationOperateScope,
   );
   const canReadTerminal = useEnvironmentScope(
@@ -785,7 +788,7 @@ function ThreadRouteContent(
   const requests = useSelectedThreadRequests();
   useThreadStatusAnnouncements({
     threadKey:
-      selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
+      selectedThread === null || managed || isProviderNativeSubagentThread(selectedThread.source)
         ? null
         : scopedThreadKey(selectedThread.environmentId, selectedThread.id),
     // A preview beside its host names its thread, so the two threads' statuses can't be confused.
@@ -1177,7 +1180,7 @@ function ThreadRouteContent(
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: selectedThread.environmentId,
       threadTitle: selectedThread.title,
-      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "T3 Code",
+      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? mobileProduct,
     });
   };
 
@@ -1456,7 +1459,7 @@ function ThreadRouteContent(
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: selectedThread.environmentId,
       threadTitle: selectedThread.title,
-      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "T3 Code",
+      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? mobileProduct,
     });
     navigation.dispatch(
       StackActions.replace("Thread", {

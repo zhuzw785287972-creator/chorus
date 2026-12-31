@@ -24,6 +24,7 @@ type Line = CollaborationState["messages"][number];
 type Stored = Pick<Line, "seq" | "author" | "name" | "body" | "at" | "quote"> & {
   files: string;
   edits: string;
+  workRequest: string | null;
   recipient: string | null;
   targetRoom: string | null;
   recipients: string | null;
@@ -49,6 +50,7 @@ export const makeMessageHistory = Effect.fn("MessageHistory.make")(function* (
     const rows = yield* sql<Stored>`
       SELECT m.seq,m.author,m.name,${owner === undefined ? sql`coalesce(m.delivered_body,m.body)` : sql`m.body`} AS body,
         m.at,m.quote,m.files,m.edits,m.canceled,(m.copied_from IS NOT NULL) AS copied,
+        CASE WHEN w.operator=${owner ?? null} AND w.reply_to IS NOT NULL THEN m.request_id END AS "workRequest",
         CASE WHEN w.operator=${owner ?? null} THEN w.manager
           WHEN m.direct_owner=${owner ?? null} AND m.direct_room IS NOT NULL THEN (SELECT manager FROM collaboration_rooms WHERE id=m.room)
         END AS recipient,m.direct_room AS "targetRoom",
@@ -64,6 +66,7 @@ export const makeMessageHistory = Effect.fn("MessageHistory.make")(function* (
         canceled,
         copied,
         recipient,
+        workRequest,
         originalText,
         recipients,
         targetRoom,
@@ -75,6 +78,7 @@ export const makeMessageHistory = Effect.fn("MessageHistory.make")(function* (
             files: yield* decodeFiles(files),
             ...(edits !== "[]" && { edits: yield* decodeEdits(edits) }),
             ...(recipient && !canceled && { recipient }),
+            ...(workRequest && !canceled && { workRequest }),
             ...(targetRoom && { targetRoom }),
             ...(originalText !== null && { originalText }),
             ...(recipients && { recipients: yield* decodeRecipients(recipients) }),

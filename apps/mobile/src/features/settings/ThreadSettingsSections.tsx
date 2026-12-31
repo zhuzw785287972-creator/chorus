@@ -2,6 +2,7 @@ import { backgroundCompactionDescription } from "@t3tools/client-runtime/contrac
 import { T, useGT, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
+import { isChorus, mobileProduct } from "../../lib/mobileBranding";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { type ServerSettingsPatch, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -126,7 +127,7 @@ export function SettingsLabsRouteScreen() {
           title={gt`Background compaction`}
           icon="arrow.down.right.and.arrow.up.left"
           setting="backgroundCompactionEnabled"
-          description={m(backgroundCompactionDescription)}
+          description={m(backgroundCompactionDescription).replace("T3 Code", mobileProduct)}
         />
       </ScrollView>
     </SettingsScreen>
@@ -369,6 +370,7 @@ function MachineBetaSection({
               key={environment.environmentId}
               icon={icon}
               label={environment.label}
+              accessibilityLabel={isChorus ? `${title} · ${environment.label}` : environment.label}
               {...(managed
                 ? {
                     subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,

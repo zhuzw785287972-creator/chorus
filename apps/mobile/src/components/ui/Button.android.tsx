@@ -1,3 +1,4 @@
+import { isChorus } from "../../lib/mobileBranding";
 import { SymbolView } from "./AppSymbol";
 import { NativeThemeHost } from "./NativeThemeHost.android";
 import {
@@ -15,10 +16,12 @@ import { View } from "react-native";
 
 import { useControlTheme } from "./useControlTheme";
 import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
-import type { ButtonProps } from "./Button";
+import { Button as SharedButton, type ButtonProps } from "./Button.shared";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 
-export function Button(props: ButtonProps) {
+export const Button = isChorus ? SharedButton : AndroidButton;
+
+function AndroidButton(props: ButtonProps) {
   const { colors } = useControlTheme();
   const typography = useScaledTextRole("footnote");
   const { scale, mediumIconSize } = useAndroidControlSizing();

@@ -69,10 +69,18 @@ it("loads only on demand, keeps earlier pages on failure and regroups without ex
   await expect.element(page.getByText("model-1", { exact: true })).toBeVisible();
   await select("分组方式", "按日期");
   await expect.element(page.getByText(/2026-12-2[56]/)).toBeVisible();
-  await page.getByRole("combobox", { name: "分组方式" }).click();
-  await expect.element(page.getByRole("option", { name: "每轮详情" })).toBeVisible();
-  await userEvent.keyboard("{ArrowUp}{Enter}");
-  expect(page.getByRole("combobox", { name: "分组方式" }).element().textContent).toBe("每轮详情");
+  const grouping = page.getByRole("combobox", { name: "分组方式" });
+  grouping.element().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByRole("option", { name: "按日期" }))
+    .toHaveAttribute("data-highlighted");
+  await userEvent.keyboard("{ArrowDown}");
+  await expect
+    .element(page.getByRole("option", { name: "每轮详情" }))
+    .toHaveAttribute("data-highlighted");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(grouping).toHaveTextContent("每轮详情");
   await expect.element(page.getByText(/调整运费 #23/)).toBeVisible();
   expect(request).toHaveBeenCalledTimes(3);
   await userEvent.keyboard("{Escape}");

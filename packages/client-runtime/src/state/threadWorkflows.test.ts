@@ -455,8 +455,23 @@ describe("thread workflows", () => {
     },
   );
 
+  it("does not offer forks from managed work sessions even if the provider supports them", () => {
+    const projectedItem = {
+      sourceThreadId: "collab-limited-example",
+      item: { type: "assistant_message", runId: "run", status: "completed" },
+    } as never;
+    expect(canForkProjectedAssistantItem({ projectedItem })).toBe(false);
+    expect(
+      canForkProjectedAssistantItem({
+        projectedItem,
+        capabilities: capabilities({ nativeFork: true }),
+      }),
+    ).toBe(false);
+  });
+
   it("allows native, portable, and capability-unknown exact-run forks", () => {
     const projectedItem = {
+      sourceThreadId: "thread",
       item: { type: "assistant_message", runId: "run", status: "completed" },
     } as never;
 
@@ -476,6 +491,7 @@ describe("thread workflows", () => {
     expect(
       canForkProjectedAssistantItem({
         projectedItem: {
+          sourceThreadId: "thread",
           item: { type: "assistant_message", runId: "run", status: "running" },
         } as never,
       }),

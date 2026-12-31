@@ -1,4 +1,6 @@
+import { isChorus } from "../../lib/mobileBranding";
 import {
+  DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
   themeColorContrastRatio,
   themeColorWithAlpha,
@@ -35,7 +37,10 @@ export function segmentedControlColors(
   }
   let selectedTextColor =
     colors[!card && dark ? "--color-foreground" : "--color-secondary-foreground"];
-  if (!card && !dark && platform === "android") {
+  if (!card && isChorus && themeId === DEFAULT_MOBILE_THEME_ID) {
+    selectedColor = colors["--color-grouped-card"];
+    selectedTextColor = colors["--color-primary-text"];
+  } else if (!card && !dark && platform === "android") {
     const selection = colors["--color-thread-selected"];
     if (
       themeColorContrastRatio(selection, trackColor) >

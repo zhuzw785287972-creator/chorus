@@ -12,11 +12,13 @@ import { ThemedSwitch } from "./ThemedSwitch";
  */
 export function ListToggleRow(
   props: Omit<ListRowContentProps, "detail"> & {
+    readonly accessibilityLabel?: string;
     readonly value: boolean | null;
     readonly onValueChange: (value: boolean) => void;
   },
 ) {
   const gt = useGT();
+  const accessibilityLabel = props.accessibilityLabel ?? props.label;
   const [picked, setPicked] = useState(false);
   const pick = (value: boolean) => {
     setPicked(value);
@@ -33,8 +35,8 @@ export function ListToggleRow(
           <Pressable
             accessibilityLabel={
               picked
-                ? gt`Set ${{ label: props.label }} off for selected environments`
-                : gt`Set ${{ label: props.label }} on for selected environments`
+                ? gt`Set ${{ label: accessibilityLabel }} off for selected environments`
+                : gt`Set ${{ label: accessibilityLabel }} on for selected environments`
             }
             accessibilityRole="button"
             accessibilityHint={props.description}
@@ -49,7 +51,7 @@ export function ListToggleRow(
           </Pressable>
         ) : (
           <ThemedSwitch
-            accessibilityLabel={props.label}
+            accessibilityLabel={accessibilityLabel}
             accessibilityHint={props.description}
             disabled={props.disabled}
             style={{ alignSelf: "center" }}

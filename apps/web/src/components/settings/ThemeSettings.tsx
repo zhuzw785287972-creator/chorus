@@ -10,6 +10,7 @@ import {
   UploadIcon,
 } from "lucide-react";
 import { useState, type ReactElement } from "react";
+import { isChorus } from "~/branding";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
 import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
@@ -795,7 +796,14 @@ export function ThemeLibrary({
         />
       ))}
       {MAINTAINER_THEMES.map((maintainerTheme) => {
-        const card = getThemeCardDefinition(maintainerTheme);
+        const card = getThemeCardDefinition(
+          isChorus && maintainerTheme.id === T3_CHAT_THEME.id
+            ? {
+                ...maintainerTheme,
+                label: gt({ context: "colour name, project icon colour" })`Rose`,
+              }
+            : maintainerTheme,
+        );
         return (
           <ThemeLibraryCard
             activeModes={pickedModesFor(maintainerTheme.id)}
@@ -805,7 +813,7 @@ export function ThemeLibrary({
               openThemeEditor({
                 editingThemeId: null,
                 seedThemeId: maintainerTheme.id,
-                seedName: gt`${{ label: maintainerTheme.label }} copy`,
+                seedName: gt`${{ label: card.label }} copy`,
                 initialAppearance,
               })
             }

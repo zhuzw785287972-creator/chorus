@@ -8,8 +8,8 @@ import { Menu } from "../../components/ui/Menu";
 import { SettingsRow } from "./components/SettingsRow";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { mobileRowDefaults } from "../threads/thread-row-layout";
 import {
-  MOBILE_DEFAULT_STORED_LAYOUT,
   SIDEBAR_ROW_ITEMS,
   findSidebarRowToken,
   insertSidebarRowSpacer,
@@ -90,13 +90,13 @@ function useSampleChipContent(): ThreadRowItemContent {
     title,
     titleClassName: "text-base font-t3-medium text-foreground",
     project: {
-      title: "t3code",
-      projectIcon: { kind: "monogram", text: "T3", color: "blue" },
+      title: "chorus",
+      projectIcon: { kind: "monogram", text: "C", color: "blue" },
       workspaceRoot: null,
       faviconPath: null,
     },
-    projectDisplayName: "t3code",
-    branch: "t3/mobile-workflows",
+    projectDisplayName: "chorus",
+    branch: "chorus/mobile-workflows",
     isWorktree: true,
     issues: [{ displayKey: "#41" }, { displayKey: "#42" }],
     pr: presentThreadPr(
@@ -105,7 +105,7 @@ function useSampleChipContent(): ThreadRowItemContent {
         title,
         url: "https://example.com/pull/18642",
         baseRef: "main",
-        headRef: "t3/mobile-workflows",
+        headRef: "chorus/mobile-workflows",
         state: "merged",
       },
       null,
@@ -278,7 +278,7 @@ export function SettingsThreadRowsRouteScreen() {
   ] as const;
   const layout = resolveSidebarRowLayout(
     AsyncResult.isSuccess(preferences) ? (preferences.value.threadRowLayout ?? {}) : {},
-    MOBILE_DEFAULT_STORED_LAYOUT,
+    mobileRowDefaults,
   );
   // The thread list does not track terminals, so the preview leaves them out as the list does.
   const rowLayout = withoutSidebarRowItem(layout, "terminals");
@@ -287,10 +287,8 @@ export function SettingsThreadRowsRouteScreen() {
     void save({
       transform: (current) => ({
         threadRowLayout: storedSidebarRowLayout(
-          change(
-            resolveSidebarRowLayout(current.threadRowLayout ?? {}, MOBILE_DEFAULT_STORED_LAYOUT),
-          ),
-          MOBILE_DEFAULT_STORED_LAYOUT,
+          change(resolveSidebarRowLayout(current.threadRowLayout ?? {}, mobileRowDefaults)),
+          mobileRowDefaults,
         ),
         threadRowLayoutSetAt: editedAt(current),
       }),
@@ -323,7 +321,7 @@ export function SettingsThreadRowsRouteScreen() {
                 context: "make a new random set of sample threads",
               })`Randomize`}
               onPress={() => setSeed(Math.floor(Math.random() * 2 ** 32))}
-              className="-my-3 flex-row items-center gap-1 px-2 py-3 active:opacity-60"
+              className="-mt-3 -mb-2 min-h-[44px] flex-row items-center gap-1 px-2 active:opacity-60 android:min-h-[48px]"
             >
               <SymbolView
                 name="arrow.clockwise"
@@ -346,20 +344,15 @@ export function SettingsThreadRowsRouteScreen() {
                   accessibilityLabel={label}
                   accessibilityState={{ selected: active }}
                   onPress={() => setSeveral(value)}
-                  className={cn(
-                    "flex-1 items-center rounded-full border px-3 py-1.5 active:opacity-70",
-                    active
-                      ? "border-primary bg-grouped-card"
-                      : "border-transparent bg-grouped-card/60",
-                  )}
+                  className="min-h-[44px] flex-1 justify-center active:opacity-70 android:min-h-[48px]"
                 >
                   <Text
                     numberOfLines={1}
                     className={cn(
-                      "text-xs",
+                      "overflow-hidden rounded-full border px-3 py-1.5 text-center text-xs",
                       active
-                        ? "font-t3-bold text-foreground"
-                        : "font-t3-medium text-foreground-muted",
+                        ? "border-primary bg-grouped-card font-t3-bold text-foreground"
+                        : "border-transparent bg-grouped-card/60 font-t3-medium text-foreground-muted",
                     )}
                   >
                     {label}
@@ -497,7 +490,7 @@ export function SettingsThreadRowsRouteScreen() {
             label={gt`Reset to default`}
             tone="text"
             fullWidth
-            disabled={!ready || isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT)}
+            disabled={!ready || isDefaultSidebarRowLayout(layout, mobileRowDefaults)}
             onPress={() => {
               void save({
                 transform: (current) => ({

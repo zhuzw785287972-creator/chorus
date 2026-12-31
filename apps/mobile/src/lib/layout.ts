@@ -203,6 +203,34 @@ export function alignListPaneToHinge(input: {
   return { ...layout, listPaneWidth, listPaneGap: hinge.width };
 }
 
+// 复用工作区的分栏规则；书本模式让列表、会话和设置的边缘落在同一条折痕。
+export function conversationLayout(
+  { width, height }: { width: number; height: number },
+  { left, right }: { left: number; right: number },
+  hinge: VerticalHinge | null,
+) {
+  const usable = width - left - right;
+  const layout = alignListPaneToHinge({
+    layout: deriveLayout({ width: usable, height }),
+    hinge,
+    viewportWidth: width - right,
+    leadingWidth: left,
+  });
+  const start = layout.listPaneGap === undefined ? null : layout.listPaneWidth;
+  const gap = layout.listPaneGap ?? 0;
+  return {
+    split: layout.usesSplitView,
+    left,
+    right,
+    gap,
+    sidebar: start ?? clamp(Math.round(usable * 0.335), 216, 267),
+    work: usable - (start ?? Math.floor(usable / 2)) - gap,
+    settings: start ?? clamp(Math.round(usable * 0.36), 231, 300),
+    compactHeight: height < 755,
+    detailLeft: start === null ? left : left + start + gap,
+  };
+}
+
 /**
  * Whether the workspace root must keep the primary sidebar open. Native split
  * columns keep a sidebar toggle in the empty detail header, so only they may

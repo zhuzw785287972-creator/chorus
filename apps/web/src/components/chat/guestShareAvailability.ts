@@ -2,6 +2,8 @@ import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 
+import { isChorus } from "~/branding";
+import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
 
@@ -12,6 +14,7 @@ import { serverEnvironment } from "~/state/server";
  */
 export const canShareWithGuestAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
+    if (isChorus && !hasCloudPublicConfig()) return false;
     const serverConfig = get(environmentPresentations.serverConfigsAtom).get(environmentId);
     return (
       get(serverEnvironment.createGuestShare.permissionAtom(environmentId)) &&

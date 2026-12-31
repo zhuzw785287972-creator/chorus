@@ -1,4 +1,5 @@
 import { workThreadPrefix } from "@t3tools/contracts/collaboration";
+import { publishedReply } from "../../collaboration/liveReplies.ts";
 import { teamHome } from "../../collaboration/mode.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import {
@@ -1584,6 +1585,7 @@ function failureResetAt(
 }
 
 interface ActiveCodexTurnContext extends CodexSteerState {
+  readonly groupReply?: Effect.Effect<boolean> | undefined;
   promptPending?: boolean;
   modelOutputSinceLateInterrupt?: true;
   hookStopReason?: string;
@@ -3444,7 +3446,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             nativeTurnId: string,
           ) {
             const source = promptSuggestionSource(context.input, context.lastRecordedSteer);
-            if (!canSuggestPrompt(source) || !(yield* promptSuggestionsEnabled)) {
+            const published = context.groupReply;
+            // 协作请求由服务端发送。必须等助理的最终回复通过校验并入群，派工和纠错不预测。
+            if (
+              !(published ? yield* published : canSuggestPrompt(source)) ||
+              !(yield* promptSuggestionsEnabled)
+            ) {
               return;
             }
             const response = yield* client.raw.request("thread/sample", {
@@ -3477,7 +3484,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               source,
               (yield* decodeCodexThreadSampleResponse(response)).text ?? "",
             );
-            if (suggestion === null) return;
+            if (suggestion === null || (published && /^[{[`]/u.test(suggestion))) return;
             yield* emitProviderEvent({
               type: "prompt_suggestion.updated",
               driver: CODEX_PROVIDER,
@@ -3653,6 +3660,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ...(input.waitForNativeStart ? { nativeStartReady: yield* Deferred.make<void>() } : {}),
             ...(input.hasPrompt ? { promptPending: true } : {}),
             input: input.turnInput,
+            // 原生运行结束时，群聊可能已释放流式预览。启动时保留本轮的发布回执。
+            groupReply:
+              input.turnInput.threadId.startsWith(workThreadPrefix) &&
+              !input.turnInput.resume &&
+              !input.turnInput.restartContinuationOfRunId &&
+              input.turnInput.message.createdBy === "agent" &&
+              input.turnInput.message.creationSource === "server" &&
+              !input.turnInput.message.scheduledTaskId
+                ? publishedReply(input.turnInput.message.messageId, input.turnInput.threadId)
+                : undefined,
             projectionAppThread: input.turnInput.appThread,
             projectionThreadId: input.turnInput.threadId,
             projectionRunId: input.turnInput.runId,

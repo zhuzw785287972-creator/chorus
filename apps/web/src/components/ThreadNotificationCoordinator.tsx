@@ -9,7 +9,9 @@ import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-al
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { workThreadPrefix, type CollaborationState } from "@t3tools/contracts/collaboration";
+import { createRoomAlerts, showsRoomAlert } from "@t3tools/client-runtime/collaboration-chat";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
@@ -43,6 +45,7 @@ import {
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
+  roomNotificationFeed,
   createThreadNotificationGate,
   isSnoozedForNotification,
   type ThreadNotificationKind,
@@ -59,6 +62,10 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+
+type Room = CollaborationState["rooms"][number];
+const roomTag = workThreadPrefix + "room-";
+type Notice = Pick<EnvironmentThreadShell, "id" | "lastVisitedAt">;
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
@@ -111,7 +118,7 @@ export function startThreadNotifications(
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
   let notificationSequence = 0;
   let scopedProjectKeys: ReadonlySet<string> | null = null;
-  const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
+  const inProjectScope = (environmentId: EnvironmentId, thread: { projectId: string }) =>
     scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
 
   const activeThread = () =>
@@ -135,7 +142,7 @@ export function startThreadNotifications(
     if (active.threadId === thread.id) return true;
     return thread.lineage.sideChat === true && activePanelThreadId() === thread.id;
   };
-  const visitedAtMs = (thread: EnvironmentThreadShell) =>
+  const visitedAtMs = (thread: Notice) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
   const forgetNotification = (tag: string, notification: Notification) => {
     if (pending.get(tag)?.notification !== notification) return;
@@ -144,7 +151,7 @@ export function startThreadNotifications(
   };
   const trackNotification = (
     environmentId: EnvironmentId,
-    thread: EnvironmentThreadShell,
+    thread: Notice,
     notification: Notification,
   ) => {
     const tag = threadNotificationTag(environmentId, thread.id);
@@ -234,6 +241,20 @@ export function startThreadNotifications(
       : null;
     const shouldClose = (key: string) => {
       const ref = parseThreadKey(key);
+      if (ref.threadId.startsWith(roomTag)) {
+        const feed = registry.get(roomNotificationFeed);
+        const room = feed?.rooms.find((r) => roomTag + r.id === ref.threadId);
+        return (
+          !room ||
+          feed?.environmentId !== ref.environmentId ||
+          !room.unread ||
+          !!room.deleted ||
+          !!room.archived ||
+          !!room.done ||
+          !inProjectScope(ref.environmentId, room) ||
+          (!!room.snoozedUntil && Date.parse(room.snoozedUntil) > Date.now())
+        );
+      }
       const state = watched.get(ref.environmentId)?.previous.get(ref.threadId);
       return (
         hidden.has(key) ||
@@ -258,11 +279,20 @@ export function startThreadNotifications(
 
   const present = (
     environmentId: EnvironmentId,
-    state: NotificationState,
+    state: NotificationState | { room: Room; status: ThreadListStatus; visible: boolean },
     kind: ThreadNotificationKind,
     m: MessageResolver,
   ) => {
-    const { thread, status } = state;
+    const { status } = state;
+    const thread =
+      "thread" in state
+        ? state.thread
+        : {
+            id: ThreadId.make(roomTag + state.room.id),
+            title: state.room.title,
+            projectId: state.room.projectId,
+            lastVisitedAt: null,
+          };
     if (
       !inProjectScope(environmentId, thread) ||
       registry
@@ -298,17 +328,30 @@ export function startThreadNotifications(
     const threadRef = { environmentId, threadId: thread.id };
     // A thread watched in its own focused window needs no toast or OS notification.
     if (isThreadPopoutFocused(threadRef)) return;
-    const openThread = () =>
-      void router.navigate({
-        to: "/$environmentId/$threadId",
-        params: resolveThreadOpenRoute(threadRef, thread, false),
-      });
+    const openThread = () => {
+      if ("thread" in state)
+        return void router.navigate({
+          to: "/$environmentId/$threadId",
+          params: resolveThreadOpenRoute(threadRef, state.thread, false),
+        });
+      if (registry.get(roomNotificationFeed)?.environmentId === environmentId) {
+        void router.navigate({
+          to: "/collaboration",
+          search: {
+            room: state.room.id,
+            ...(state.room.lastSeq && { messageSeq: state.room.lastSeq }),
+          },
+        });
+      }
+    };
     if (
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
       document.hasFocus() &&
       // The main window has only a placeholder for a popped-out thread.
-      (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
+      ("thread" in state
+        ? !isOnScreen(environmentId, state.thread) || isThreadPoppedOut(threadRef)
+        : !state.visible)
     ) {
       const toastKey = threadKey({ environmentId, threadId: thread.id });
       const toastId: ToastId = toastManager.add({
@@ -478,6 +521,21 @@ export function startThreadNotifications(
         if (!state) return;
         // A run that ended on blocked tool calls alerts like a finished one, but asks for the user.
         const kind = hasUnseenPermissionDenial(state.thread) ? "input" : gateKind;
+        // 协作会话由群里的公开回报提醒。原生权限、输入等请求仍然单独提醒。
+        if (
+          threadId.startsWith(workThreadPrefix) &&
+          (kind === "completion" || state.status === "failed")
+        ) {
+          const feed = registry.get(roomNotificationFeed);
+          if (
+            feed?.environmentId === environmentId &&
+            feed.rooms.some(
+              (r) =>
+                r.lastAlert !== undefined && threadId.startsWith(workThreadPrefix + r.id + "-"),
+            )
+          )
+            return;
+        }
         void getMessages().then((m) => {
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);
@@ -529,6 +587,45 @@ export function startThreadNotifications(
     };
     return entry;
   };
+
+  let observeRooms = createRoomAlerts();
+  let source: EnvironmentId | undefined;
+  const unsubscribeRooms = registry.subscribe(
+    roomNotificationFeed,
+    (feed) => {
+      if (source !== feed?.environmentId) {
+        source = feed?.environmentId;
+        observeRooms = createRoomAlerts();
+      }
+      closeHiddenPending();
+      if (!feed) return;
+      const { environmentId } = feed;
+      const alerts = observeRooms(feed);
+      if (!alerts.length || !watched.has(environmentId)) return;
+      void getMessages().then((m) => {
+        const current = registry.get(roomNotificationFeed);
+        if (current?.environmentId !== environmentId || !watched.has(environmentId)) return;
+        for (const alert of alerts) {
+          const room = current.rooms.find((r) => r.id === alert.id && r.lastSeq === alert.lastSeq);
+          if (!room?.unread || !room.lastAlert || room.deleted || room.archived || room.done)
+            continue;
+          const status =
+            room.lastAlert === "approval"
+              ? "approval"
+              : room.lastAlert === "error"
+                ? "failed"
+                : "ready";
+          present(
+            environmentId,
+            { room, status, visible: showsRoomAlert(current, room) },
+            status === "ready" ? "completion" : "input",
+            m,
+          );
+        }
+      });
+    },
+    { immediate: true },
+  );
 
   const syncEnvironments = () => {
     const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
@@ -641,6 +738,7 @@ export function startThreadNotifications(
 
   return () => {
     unsubscribeSettings();
+    unsubscribeRooms();
     unsubscribeProjectScope();
     for (const unsubscribe of unsubscribeProjects) unsubscribe();
     unsubscribeEnvironmentIds();

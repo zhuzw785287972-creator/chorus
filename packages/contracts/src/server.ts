@@ -306,6 +306,12 @@ export const ServerProvider = Schema.Struct({
   reportsContextWindow: Schema.optional(Schema.Boolean),
   supportedRuntimeModes: Schema.optional(ForwardCompatibleArray(RuntimeMode)),
   collaborationAccess: Schema.optionalKey(Schema.Literals(["project", "brief"])),
+  collaborationFeatures: Schema.optionalKey(
+    Schema.Struct({
+      textAttachmentsOnly: Schema.Boolean,
+      steering: Schema.Boolean,
+    }),
+  ),
   supportsConversationRollback: Schema.optional(Schema.Boolean),
   supportsTextGeneration: Schema.optional(Schema.Boolean),
   /** Its text generation can read a checkout, which review guides need. */

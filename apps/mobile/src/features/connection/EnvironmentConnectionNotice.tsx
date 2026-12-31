@@ -39,9 +39,10 @@ function noticeTitle(
   }
 }
 
-type ConnectionNoticeResource = "preview" | "review" | "terminal";
+type ConnectionNoticeResource = "preview" | "review" | "terminal" | "chats";
 
 const OFFLINE_DETAIL = {
+  chats: msg("Your chats will reconnect when you are back online."),
   preview: msg(
     "Cached data remains available. The preview will load when your connection returns.",
   ),
@@ -52,12 +53,14 @@ const OFFLINE_DETAIL = {
 } satisfies Record<ConnectionNoticeResource, string>;
 
 const CONNECTING_DETAIL = {
+  chats: msg("Your chats will open automatically when the computer is ready."),
   preview: msg("The preview will load as soon as the environment is ready."),
   review: msg("The review will load as soon as the environment is ready."),
   terminal: msg("The terminal will load as soon as the environment is ready."),
 } satisfies Record<ConnectionNoticeResource, string>;
 
 const RECONNECT_DETAIL = {
+  chats: msg("Make sure Chorus is running on your computer."),
   preview: msg("Reconnect the environment to load the preview."),
   review: msg("Reconnect the environment to load the review."),
   terminal: msg("Reconnect the environment to load the terminal."),

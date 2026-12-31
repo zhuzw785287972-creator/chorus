@@ -13,7 +13,13 @@ import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+function Picker({
+  keybindings = [],
+  panel = false,
+}: {
+  keybindings?: ResolvedKeybindingsConfig;
+  panel?: boolean;
+}) {
   const [model, setModel] = useState("original");
   return (
     <>
@@ -51,11 +57,27 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
           ])
         }
         triggerAriaLabel="Choose model"
+        {...(panel && {
+          renderPanel: (list) => <section aria-label="Model options">{list}</section>,
+        })}
         onInstanceModelChange={(_, selected) => setModel(selected)}
       />
     </>
   );
 }
+
+it("keeps a model panel open for confirmation without changing direct picker dismissal", async () => {
+  await using screen = await render(<Picker panel />);
+  await page.getByRole("button", { name: "Choose model" }).click();
+  const options = page.getByRole("region", { name: "Model options" });
+  await options.getByRole("option", { name: /Target model/ }).click();
+  await expect
+    .element(screen.getByRole("status", { name: "Selected model" }))
+    .toHaveTextContent("target");
+  await expect.element(options).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(options).not.toBeInTheDocument();
+});
 
 it("keeps composition keys out of model selection and dismissal", async () => {
   await using screen = await render(<Picker />);

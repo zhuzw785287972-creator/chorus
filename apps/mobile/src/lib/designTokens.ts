@@ -1,5 +1,9 @@
+import { isChorus } from "./mobileBranding";
+const card = isChorus ? 18 : 24;
+
 export const MOBILE_SHAPE = {
-  group: { ios: 24, android: 28 },
+  card,
+  group: { ios: card, android: isChorus ? card : 28 },
   toast: 26,
   glass: 32,
 } as const;

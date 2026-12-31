@@ -1,10 +1,12 @@
-import { collaborationAccess } from "@t3tools/contracts/collaboration";
+import { collaborationAccess, localGrokId } from "@t3tools/contracts/collaboration";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { RotateCcw } from "lucide-react";
+import { Check, ChevronDown, Cpu, RotateCcw, X } from "lucide-react";
+import { useState } from "react";
+import s from "./workspace.module.css";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor, type ProviderInstanceEntry } from "../../providerInstances";
@@ -40,6 +42,7 @@ export function AgentModel({
   global = false,
   disabled = false,
   picker,
+  followLabel,
 }: {
   value: ModelSelection | null;
   inherit: ModelSelection;
@@ -47,13 +50,23 @@ export function AgentModel({
   projectId?: ProjectId | null;
   global?: boolean;
   disabled?: boolean;
+  followLabel?: string;
   picker?: { open: boolean; onOpenChange: (open: boolean) => void };
 }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const { environmentId, settings, providers, entries, instance } = useCompanyProviders(projectId);
-  const selection = value ?? inherit;
+  const { environmentId, settings, providers, entries, instance, modelName } =
+    useCompanyProviders(projectId);
+  const [localOpen, setLocalOpen] = useState(false);
+  const [pending, setPending] = useState<ModelSelection | null | undefined>();
+  const setOpen = (open: boolean) => {
+    setPending(undefined);
+    (picker?.onOpenChange ?? setLocalOpen)(open);
+  };
+  const selected = pending === undefined ? value : pending;
+  const selection = selected ?? inherit;
   const active = instance(selection);
+  const localGrok = selection.instanceId === localGrokId;
   const options = getCustomModelOptionsByInstance(
     settings,
     providers,
@@ -69,15 +82,76 @@ export function AgentModel({
     if (!collaborationAccess(entry.snapshot)) return gt`暂不支持群聊`;
     return null;
   };
-  const label = projectId || global ? gt`切换会话模型` : gt`选择 Agent 和模型`;
+  const inConversation = !!projectId || global;
+  const label = inConversation ? gt`切换会话模型` : gt`选择 Agent 和模型`;
+  const traits = (change: (model: ModelSelection) => void) =>
+    active &&
+    !disabled && (
+      <TraitsPicker
+        provider={active.driverKind}
+        models={active.models}
+        model={selection.model}
+        modelOptions={selection.options ?? []}
+        closeOnClick={localGrok}
+        {...(localGrok && {
+          onResetEffort: () => change(createModelSelection(selection.instanceId, selection.model)),
+        })}
+        allowPromptInjectedEffort={false}
+        onModelOptionsChange={(next) =>
+          change(createModelSelection(selection.instanceId, selection.model, next))
+        }
+      />
+    );
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1">
+    <div className={s.modelControls + " flex min-w-0 flex-wrap items-center gap-1"}>
       <ProviderModelPicker
-        {...picker}
+        open={picker?.open ?? localOpen}
+        onOpenChange={setOpen}
+        triggerSuffix={<ChevronDown className="size-3 shrink-0" />}
+        renderPanel={(list) => (
+          <div className={s.modelPanel}>
+            <header className="flex shrink-0 items-center justify-between border-b px-4">
+              <strong className="text-sm font-semibold">{label}</strong>
+              <Button
+                size="icon-sm"
+                variant="ghost-muted"
+                aria-label={gt`取消更改`}
+                onClick={() => setOpen(false)}
+              >
+                <X />
+              </Button>
+            </header>
+            {list}
+            <div className="flex shrink-0 items-center gap-2 border-t px-4 text-xs text-muted-foreground">
+              <Cpu className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{modelName(selection)}</span>
+              {traits(setPending)}
+            </div>
+            <footer className="flex shrink-0 items-center gap-2 border-t px-3">
+              {(inConversation || followLabel) && (
+                <Button size="sm" variant="ghost-muted" onClick={() => setPending(null)}>
+                  {selected ? <RotateCcw /> : <Check />}
+                  {followLabel ?? gt`跟随助理默认`}
+                </Button>
+              )}
+              <Button
+                className="ml-auto"
+                disabled={disabled || (!!pending && !!unavailable(active))}
+                onClick={() => {
+                  if (pending !== undefined) onChange(pending);
+                  setOpen(false);
+                }}
+              >{gt`完成`}</Button>
+            </footer>
+          </div>
+        )}
         environmentId={environmentId}
         activeInstanceId={selection.instanceId}
         model={selection.model}
         triggerAriaLabel={label}
+        size={inConversation ? "xs" : "sm"}
+        showProviderName
+        triggerDetail={inConversation ? (active?.displayName ?? selection.instanceId) : null}
         lockedProvider={null}
         disabled={disabled}
         instanceEntries={entries.filter(
@@ -95,7 +169,7 @@ export function AgentModel({
           if (environmentId)
             void navigate({ to: "/settings/providers", search: { environmentId, instanceId } });
         }}
-        onInstanceModelChange={(id, model) => onChange(pickModelSelection(selection, id, model))}
+        onInstanceModelChange={(id, model) => setPending(pickModelSelection(selection, id, model))}
         getProviderSubtitle={(entry) =>
           unavailable(entry) ??
           (global
@@ -111,19 +185,7 @@ export function AgentModel({
           return entry?.models.some((m) => m.slug === slug) ? null : gt`本机未提供该模型`;
         }}
       />
-      {active && !disabled && (
-        <TraitsPicker
-          provider={active.driverKind}
-          models={active.models}
-          model={selection.model}
-          modelOptions={selection.options ?? []}
-          closeOnClick={false}
-          allowPromptInjectedEffort={false}
-          onModelOptionsChange={(next) =>
-            onChange(createModelSelection(selection.instanceId, selection.model, next))
-          }
-        />
-      )}
+      {traits(onChange)}
     </div>
   );
 }
@@ -132,6 +194,7 @@ export function ResetModel({ reset, disabled = false }: { reset: () => void; dis
   return (
     <Button
       size="icon-xs"
+      className="@max-[300px]/composer-surface:hidden"
       variant="ghost-muted"
       disabled={disabled}
       aria-label={gt`跟随助理默认设置`}

@@ -1,3 +1,5 @@
+import { isChorus } from "../../lib/mobileBranding";
+import { AppText } from "./AppText";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { Column, Text as NativeText, RNHostView } from "@expo/ui/jetpack-compose";
 import { useGT } from "gt-react-native";
@@ -68,7 +70,7 @@ export function AndroidScreenHeader(props: {
       className="border-b border-header-border bg-header"
       style={{
         paddingTop,
-        paddingBottom,
+        paddingBottom: isChorus ? 0 : paddingBottom,
         borderBottomWidth: props.hideBottomBorder ? 0 : undefined,
       }}
     >
@@ -79,13 +81,14 @@ export function AndroidScreenHeader(props: {
         />
       ) : null}
       <NativeAppBar
+        centered={isChorus}
         navigationIcon={
           props.onBack || props.leading ? (
             <View collapsable={false} className="flex-row items-center">
               {props.onBack ? (
                 <IconButton
                   accessibilityLabel={gt`Navigate up`}
-                  icon="arrow.left"
+                  icon={isChorus ? "chevron.left" : "arrow.left"}
                   tintColorClassName="accent-header-foreground"
                   onPress={props.onBack}
                 />
@@ -96,10 +99,31 @@ export function AndroidScreenHeader(props: {
           ) : undefined
         }
         title={
-          props.titleContent ? (
+          props.titleContent && isChorus ? (
+            <View className="max-w-full">{props.titleContent}</View>
+          ) : props.titleContent ? (
             <RNHostView matchContents={{ vertical: true }}>
               <View collapsable={false}>{props.titleContent}</View>
             </RNHostView>
+          ) : isChorus ? (
+            <View className="max-w-full items-center">
+              <AppText
+                accessibilityRole="header"
+                numberOfLines={1}
+                className="text-center font-t3-bold text-[17px] text-header-foreground"
+              >
+                {props.title}
+              </AppText>
+              {props.subtitle ? (
+                <AppText
+                  numberOfLines={1}
+                  textRole="caption"
+                  className={props.subtitleAccent ? "text-primary-text" : "text-foreground-muted"}
+                >
+                  {props.subtitle}
+                </AppText>
+              ) : null}
+            </View>
           ) : !props.subtitle ? (
             <NativeText
               color={colors["--color-header-foreground"]}

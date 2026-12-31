@@ -26,6 +26,7 @@ import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { clientRpcRequiredScopes } from "@t3tools/contracts/clientRpcPermissions";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "@effect/vitest";
@@ -43,6 +44,15 @@ import {
 import * as RpcAuthorization from "./RpcAuthorization.ts";
 
 describe("RPC authorization scopes", () => {
+  it("only shares unsent chat drafts with clients allowed to read and operate conversations", () => {
+    for (const method of [WS_METHODS.collaborationSaveDraft, WS_METHODS.collaborationDrafts]) {
+      expect(clientRpcRequiredScopes(method, {})).toEqual([
+        AuthAccessWriteScope,
+        AuthOrchestrationReadScope,
+        AuthOrchestrationOperateScope,
+      ]);
+    }
+  });
   it("guards message search like collaboration history", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.collaborationSearch)).toBe(AuthAccessWriteScope);
   });

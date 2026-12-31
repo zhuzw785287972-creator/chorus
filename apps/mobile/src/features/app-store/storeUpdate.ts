@@ -8,6 +8,7 @@ import { requireNativeModule } from "expo";
 import * as Application from "expo-application";
 import { Platform } from "react-native";
 
+import { isChorus } from "../../lib/mobileBranding";
 import { subscribeAppActive } from "../../lib/appState";
 import { whenLaunchSettled } from "../../lib/launchSettled";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -40,6 +41,7 @@ async function readStoreUpdate(): Promise<string | null> {
 }
 
 export function installStoreUpdateChecks(): () => void {
+  if (isChorus) return () => {};
   const check = createHourlyCheck(async () => {
     appAtomRegistry.set(storeUpdateAtom, await readStoreUpdate());
   });

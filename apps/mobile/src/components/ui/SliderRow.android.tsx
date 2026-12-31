@@ -1,5 +1,5 @@
 import { Slider } from "@expo/ui/jetpack-compose";
-import { fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
+import { fillMaxWidth, height, semantics } from "@expo/ui/jetpack-compose/modifiers";
 import * as Haptics from "expo-haptics";
 import { useRef } from "react";
 import { View } from "react-native";
@@ -56,7 +56,11 @@ export function SliderRow(props: SliderRowProps) {
               value={props.value}
               steps={Math.max(0, Math.round((props.max - props.min) / props.step) - 1)}
               enabled={!props.disabled}
-              modifiers={[fillMaxWidth()]}
+              modifiers={[
+                fillMaxWidth(),
+                height(48),
+                semantics({ contentDescription: props.label }),
+              ]}
               colors={{
                 thumbColor: colors["--color-primary"],
                 activeTrackColor: colors["--color-primary"],

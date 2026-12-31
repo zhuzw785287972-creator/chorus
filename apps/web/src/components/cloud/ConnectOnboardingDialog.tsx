@@ -1,5 +1,6 @@
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
+import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import {
   AuthAccessWriteScope,
@@ -11,13 +12,17 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
+
+import { isChorus } from "~/branding";
 
 import {
+  canAutoLinkComputer,
   CONNECT_ONBOARDING_OPT_OUT_STORAGE_KEY,
   ConnectOnboardingOptOutSchema,
   EMPTY_CONNECT_ONBOARDING_OPT_OUT_STATE,
 } from "~/cloud/connectOnboarding";
+import { isElectron } from "~/env";
 import { isRestoredAccount } from "~/cloud/managedAuth";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -102,8 +107,9 @@ function ConfiguredConnectOnboardingDialog() {
   const canWriteRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope);
   const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay && connectAllowed;
   const canRequireDeviceApproval = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
+  const primary = usePrimaryEnvironment();
   const deviceApprovalRequired =
-    usePrimaryEnvironment()?.serverConfig?.settings.requireConnectDeviceApproval === true;
+    primary?.serverConfig?.settings.requireConnectDeviceApproval === true;
   const updatePrimarySettings = useUpdatePrimarySettings();
   const sessionScopesKnown =
     primaryEnvironmentId === null ? environmentsReady : primarySessionState._tag !== "Initial";
@@ -159,22 +165,70 @@ function ConfiguredConnectOnboardingDialog() {
   // becomes available.
   const publishStepDecided = !canManageRelay || controller.linkState.target !== null;
 
+  const chorusDesktop = isChorus && isElectron;
+  const activeAccount = useAtomValue(managedRelaySessionAtom, (session) => session?.accountId);
+  const [autoAccount, setAutoAccount] = useState<string | null>(null);
+  if (autoAccount !== null && autoAccount !== userId) setAutoAccount(null);
+  const linkStateData = controller.linkState.data;
+  const readyForLogin =
+    !chorusDesktop ||
+    (primary?.serverConfig != null &&
+      activeAccount === requestedAccount &&
+      !controller.linkState.isPending &&
+      (!canManageRelay || linkStateData !== null || controller.linkState.error !== null));
   if (requestedAccount !== null && openForAccount === null) {
     if (homeScreenAddsComputers || optOutAccounts.includes(requestedAccount)) {
       setRequestedAccount(null);
-    } else if (sessionScopesKnown && publishStepDecided) {
+    } else if (readyForLogin && sessionScopesKnown && publishStepDecided) {
       setRequestedAccount(null);
-      setPrefilledFromLinkState(false);
-      setExposeEnvironment(true);
-      setPublishAgentActivity(true);
-      setRequireDeviceApproval(false);
-      setDontShowAgain(false);
-      setStep(canManageRelay && controller.linkState.target !== null ? "publish" : "devices");
-      setOpenForAccount(requestedAccount);
+      if (chorusDesktop && !controller.linkState.error) {
+        if (canManageRelay && canAutoLinkComputer(linkStateData)) setAutoAccount(requestedAccount);
+      } else {
+        setPrefilledFromLinkState(false);
+        setExposeEnvironment(true);
+        setPublishAgentActivity(!chorusDesktop || controller.publishAgentActivity);
+        setRequireDeviceApproval(false);
+        setDontShowAgain(false);
+        setStep(showPublishStep ? "publish" : "devices");
+        setOpenForAccount(requestedAccount);
+      }
     }
   }
 
-  const linkStateData = controller.linkState.data;
+  // Only a fresh local sign-in starts setup. A failed attempt returns to the native wizard.
+  const connectComputer = useEffectEvent((account: string) =>
+    controller.reconcileCloudState(
+      { managedTunnel: true, publish: controller.publishAgentActivity },
+      false,
+      account,
+    ),
+  );
+  const reportConnection = useEffectEvent((account: string, saved: boolean) => {
+    setAutoAccount(null);
+    if (saved) {
+      toastManager.add({
+        type: "success",
+        title: gt`T3 Connect enabled`,
+        description: gt`This environment is available to your other devices through T3 Connect.`,
+      });
+    } else {
+      setPublishAgentActivity(controller.publishAgentActivity);
+      setStep("publish");
+      setOpenForAccount(account);
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish once after the local account and permissions are ready.
+  useEffect(() => {
+    if (autoAccount === null || autoAccount !== activeAccount) return;
+    let cancelled = false;
+    void connectComputer(autoAccount).then((saved) => {
+      if (!cancelled) reportConnection(autoAccount, saved);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoAccount, activeAccount]);
+
   if (openForAccount !== null && !prefilledFromLinkState && linkStateData !== null) {
     setPrefilledFromLinkState(true);
     if (

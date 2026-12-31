@@ -166,7 +166,7 @@ const policy = `(version 1)
 (allow file-write* (subpath (param "WORK")) (literal "/dev/null"))
 (allow process-exec (literal (param "BUN")))`;
 
-export async function prepareLocalOmp(install: LocalOmp, work: string) {
+export async function prepareLocalOmp(install: LocalOmp, work: string, readerPort?: number) {
   const { cli, bun, config, ports } = install;
   const root = await NodeFSP.realpath(work);
   const home = NodePath.join(root, "home");
@@ -201,7 +201,12 @@ externalThinking: false
     P4: NodePath.resolve(modules, "../../.."),
     PACKAGE: NodePath.resolve(modules, "../package.json"),
   };
-  const network = ports
+  if (
+    readerPort !== undefined &&
+    (!Number.isInteger(readerPort) || readerPort < 1 || readerPort > 65535)
+  )
+    throw new Error("无效的只读工具端口。");
+  const network = (readerPort === undefined ? ports : [...ports, readerPort])
     .map((port) => '(allow network-outbound (remote tcp "localhost:' + port + '"))')
     .join("\n");
   return {
@@ -226,7 +231,8 @@ externalThinking: false
       "--no-title",
       "--offline",
       "--approval-mode",
-      "always-ask",
+      // 内置工具保持关闭。仅在注入只读工具时允许免询问的读取，写操作仍须审批。
+      readerPort === undefined ? "always-ask" : "write",
     ],
     env: {
       HOME: home,

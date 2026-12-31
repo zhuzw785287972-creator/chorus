@@ -1,3 +1,4 @@
+import { isChorus } from "../../../lib/mobileBranding";
 import { Pressable } from "react-native";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { Chip } from "../../../components/ui/Chip";
@@ -25,6 +26,7 @@ export function ListFilterMenu(props: {
         accessibilityRole="button"
         accessibilityLabel={props.accessibilityLabel}
         accessibilityState={{ selected: Boolean(props.active) }}
+        className={isChorus ? "android:min-h-[48px] android:justify-center" : undefined}
         hitSlop={6}
       >
         <Chip

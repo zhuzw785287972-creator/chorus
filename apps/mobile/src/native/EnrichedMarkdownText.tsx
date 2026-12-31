@@ -95,7 +95,7 @@ function enrichedStyle(
       fontFamily: style.boldFontFamily,
       fontWeight: boldFontWeight,
     },
-    link: { color: style.linkColor, underline: true },
+    link: { color: style.linkColor, underline: style.underlineLinks ?? true },
     code: {
       fontFamily: monospace,
       color: style.inlineCodeColor,
@@ -287,8 +287,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     );
   };
   const textLinkRegex = useMemo(
-    () => enrichedTextLinkRegex(props.skills, props.models),
-    [props.skills, props.models],
+    () => enrichedTextLinkRegex(props.skills, props.models, props.memberNames),
+    [props.skills, props.models, props.memberNames],
   );
   // Recognized text links are added as the text is drawn, so
   // onLinksChange never reports them. Joined so a streaming tick keeps the value.

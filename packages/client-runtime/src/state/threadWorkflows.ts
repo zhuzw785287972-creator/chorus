@@ -1,5 +1,6 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import {
   isCompactionCommandMessage,
   type OrchestrationV2ProviderCapabilities,
@@ -329,6 +330,8 @@ export function canForkProjectedAssistantItem(input: {
   readonly projectedItem: Projection["visibleTurnItems"][number];
   readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
 }): boolean {
+  // 与服务端一致，工作会话只能从所属群聊发起新的协作。
+  if (input.projectedItem.sourceThreadId.startsWith(workThreadPrefix)) return false;
   const item = input.projectedItem.item;
   if (item.type !== "assistant_message" || item.runId === null || item.status !== "completed") {
     return false;

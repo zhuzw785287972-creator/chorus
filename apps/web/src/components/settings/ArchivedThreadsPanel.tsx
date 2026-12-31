@@ -1,3 +1,7 @@
+import { useCompany } from "../collaboration/Workspace";
+import { useRoomActions } from "../collaboration/RoomListActions";
+import type { RoomListState } from "../collaboration/RoomList";
+import { roomView, type Room } from "../collaboration/roomSections";
 import { foldSearchText } from "@t3tools/shared/path";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
@@ -99,6 +103,65 @@ function ArchivedThreadChunk(props: {
   );
 }
 
+function ArchivedChats({
+  state,
+  rows,
+}: {
+  state: RoomListState;
+  rows: readonly { room: Room; project: string }[];
+}) {
+  const gt = useGT();
+  const { apply, showMenu, dialog, confirmPurge } = useRoomActions(state);
+  return (
+    <>
+      {(["archive", "trash"] as const).map((view) => {
+        const chats = rows.filter(({ room }) => roomView(room) === view);
+        if (!chats.length) return null;
+        return (
+          <SettingsSection
+            key={view}
+            title={view === "archive" ? gt`已归档对话` : gt`回收站`}
+            icon={view === "archive" ? <ArchiveIcon /> : <Trash2Icon />}
+          >
+            {chats.map(({ room, project }) => (
+              <SettingsRow
+                key={room.id}
+                title={<span dir={textDirection(room.title)}>{room.title}</span>}
+                description={project}
+                onContextMenu={(e) => void showMenu(e, [room])}
+                control={
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!state.operate || !state.connected}
+                      aria-label={gt`恢复会话 · ${{ title: room.title }}`}
+                      onClick={() => void apply([room], "restore")}
+                    >{gt`恢复`}</Button>
+                    {view === "trash" && (
+                      <Button
+                        size="icon-sm"
+                        variant="ghost-destructive"
+                        disabled={!state.operate || !state.connected}
+                        aria-label={gt`永久删除 · ${{ title: room.title }}`}
+                        title={gt`永久删除`}
+                        onClick={() => confirmPurge(room)}
+                      >
+                        <Trash2Icon />
+                      </Button>
+                    )}
+                  </div>
+                }
+              />
+            ))}
+          </SettingsSection>
+        );
+      })}
+      {dialog}
+    </>
+  );
+}
+
 export function ArchivedThreadsPanel() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -116,11 +179,33 @@ export function ArchivedThreadsPanel() {
     refresh: refreshArchivedThreads,
   } = useArchivedThreadSnapshots(scope.environmentIds);
 
+  const selectedProjectKeys =
+    scope.kind === "project" || scope.kind === "checkout"
+      ? new Set(scope.members.map((member) => `${member.environmentId}:${member.id}`))
+      : null;
+  const company = useCompany();
+  const { environmentId } = company;
+  const chats =
+    company.allowed && environmentId && scope.environmentIds.includes(environmentId)
+      ? (company.data?.rooms ?? []).flatMap((room) => {
+          if (
+            roomView(room) === "live" ||
+            (selectedProjectKeys &&
+              (room.global || !selectedProjectKeys.has(`${environmentId}:${room.projectId}`)))
+          )
+            return [];
+          const project = room.global
+            ? gt`全局对话`
+            : company.projects.find((p) => p.id === room.projectId)?.title;
+          return project ? [{ room, project }] : [];
+        })
+      : [];
+  const query = foldSearchText(searchQuery.trim());
+  const filteredChats = chats.filter(
+    ({ room, project }) => !query || foldSearchText(project + " " + room.title).includes(query),
+  );
+
   const { groups: archivedGroups, hasMultipleEnvironments } = (() => {
-    const selectedProjectKeys =
-      scope.kind === "project" || scope.kind === "checkout"
-        ? new Set(scope.members.map((member) => `${member.environmentId}:${member.id}`))
-        : null;
     const projectsByEnvironmentAndId = new Map(
       archivedSnapshots.flatMap(({ environmentId, snapshot }) =>
         snapshot.projects
@@ -215,7 +300,6 @@ export function ArchivedThreadsPanel() {
   })();
 
   const filteredGroups = (() => {
-    const query = foldSearchText(searchQuery.trim());
     const foldedQuery = foldSearchQuery(searchQuery);
     const matches = (text: string) => foldSearchText(text).includes(query);
     const filtered = [];
@@ -386,7 +470,8 @@ export function ArchivedThreadsPanel() {
     );
   };
 
-  const empty = archivedGroups.length === 0 && !isLoadingArchive && !archiveError;
+  const noRows = archivedGroups.length === 0 && chats.length === 0;
+  const empty = noRows && !isLoadingArchive && !archiveError;
   return (
     <SettingsPageContainer className={empty ? "min-h-full" : ""}>
       {empty ? (
@@ -416,9 +501,10 @@ export function ArchivedThreadsPanel() {
             </PageEmptyTiles>
           </PageEmptyState>
         </SettingsSection>
-      ) : archivedGroups.length === 0 ? (
+      ) : null}
+      {archivedGroups.length === 0 && (isLoadingArchive || !!archiveError) && (
         <SettingsSection
-          id={isLoadingArchive ? undefined : searchableSetting("archive").id}
+          id={isLoadingArchive || !noRows ? undefined : searchableSetting("archive").id}
           title={searchableSetting("archive").title}
         >
           <SettingsRow
@@ -437,7 +523,8 @@ export function ArchivedThreadsPanel() {
             description={isLoadingArchive ? gt`Checking connected environments.` : archiveError}
           />
         </SettingsSection>
-      ) : (
+      )}
+      {!noRows && (
         <>
           <SettingsSearchTarget {...searchableSetting("archive")}>
             <InputGroup
@@ -486,7 +573,10 @@ export function ArchivedThreadsPanel() {
               ) : null}
             </InputGroup>
           </SettingsSearchTarget>
-          {filteredGroups.length === 0 ? (
+          {company.data && filteredChats.length > 0 && (
+            <ArchivedChats state={{ ...company, data: company.data }} rows={filteredChats} />
+          )}
+          {filteredGroups.length === 0 && filteredChats.length === 0 ? (
             <div role="status">
               <PageEmptyState
                 icon={<SearchIcon />}

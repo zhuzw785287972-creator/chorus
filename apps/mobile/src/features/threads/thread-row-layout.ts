@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  CHORUS_MOBILE_ROW_LAYOUT,
   MOBILE_DEFAULT_STORED_LAYOUT,
   resolveSidebarRowLayout,
   withoutSidebarRowItem,
@@ -9,8 +10,10 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMemo } from "react";
 
 import { mobilePreferencesAtom } from "../../state/preferences";
+import { isChorus } from "../../lib/mobileBranding";
 
 const EMPTY_LAYOUT = {};
+export const mobileRowDefaults = isChorus ? CHORUS_MOBILE_ROW_LAYOUT : MOBILE_DEFAULT_STORED_LAYOUT;
 
 /** The thread list card layout saved on this device, resolved against mobile's defaults. */
 export function useThreadRowLayout() {
@@ -21,11 +24,7 @@ export function useThreadRowLayout() {
   );
   // The thread list does not track terminals, so the item never takes a line here.
   return useMemo(
-    () =>
-      withoutSidebarRowItem(
-        resolveSidebarRowLayout(stored, MOBILE_DEFAULT_STORED_LAYOUT),
-        "terminals",
-      ),
+    () => withoutSidebarRowItem(resolveSidebarRowLayout(stored, mobileRowDefaults), "terminals"),
     [stored],
   );
 }

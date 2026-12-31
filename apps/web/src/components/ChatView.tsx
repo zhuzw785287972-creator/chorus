@@ -1,3 +1,4 @@
+import { WorkThreadContext } from "./collaboration/WorkThreadContext";
 import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import {
   composerRequiresModifier,
@@ -2163,6 +2164,7 @@ export default function ChatView(props: ChatViewProps) {
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const managedWork = threadId.startsWith(workThreadPrefix);
+  const embeddedWork = managedWork && use(WorkThreadContext)?.threadId === threadId;
   const composerMounted = !showProviderSubagentBar && !managedWork;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
@@ -4534,7 +4536,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
-                            {managedWork && (
+                            {managedWork && !embeddedWork && (
                               <div className="px-3 py-2 text-center text-xs text-muted-foreground">{gt`工作会话 · 请在群聊中指派或补充要求`}</div>
                             )}
                             {!composerMounted ? null : (

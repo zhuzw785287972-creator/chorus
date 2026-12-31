@@ -1,4 +1,5 @@
 import { msg, useGT, useMessages } from "gt-react";
+import { isChorus } from "~/branding";
 import { useRef } from "react";
 import { BranchNamingMode, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 
@@ -89,7 +90,11 @@ export function BranchNamingSettings() {
           serverScoped
           settingKeys={["branchNamePrefix"]}
           title={gt`Branch prefix`}
-          description={gt`For example, t3 or t3/ produces t3/add-search. Leave empty for no prefix.`}
+          description={
+            isChorus
+              ? gt`For example, feat or feat/ produces feat/add-search. Leave empty for no prefix.`
+              : gt`For example, t3 or t3/ produces t3/add-search. Leave empty for no prefix.`
+          }
           resetAction={
             prefixMixed ||
             settings.branchNamePrefix !== DEFAULT_SERVER_SETTINGS.branchNamePrefix ? (

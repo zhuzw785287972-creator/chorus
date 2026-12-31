@@ -3518,6 +3518,13 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                   }
                   if (context !== null) {
                     if (local) {
+                      // 增量只作预览。原生 CLI 校正文本时，工作会话和群聊以最终回执为准。
+                      const segment = context.assistant.current;
+                      if (segment && result.result && segment.text !== result.result) {
+                        segment.text = result.result;
+                        context.assistantReply = new CursorTransportFailure();
+                        context.assistantReply.push(result.result);
+                      }
                       if (result.model?.id) context.reportedModel = result.model.id;
                       if (result.usage) context.usage = result.usage;
                     }

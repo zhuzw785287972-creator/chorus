@@ -98,6 +98,18 @@ export function SettingsFollowUpRouteScreen() {
           }}
         />
       </SettingsSection>
+      <SettingsSection title={gt`Skills`}>
+        <SettingsSwitchRow
+          label={gt`Show skills in the slash menu`}
+          subtitle={gt`You can always type $ to search for a skill.`}
+          value={
+            !AsyncResult.isSuccess(preferencesResult) ||
+            preferencesResult.value.showSkillsInSlashMenu !== false
+          }
+          disabled={!preferencesReady}
+          onValueChange={(value) => void savePreferences({ showSkillsInSlashMenu: value })}
+        />
+      </SettingsSection>
       <SettingsSection title={gt`Attachments`}>
         <SettingsSwitchRow
           label={gt`Resize image attachments`}

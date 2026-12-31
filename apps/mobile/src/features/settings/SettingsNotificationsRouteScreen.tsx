@@ -1,3 +1,4 @@
+import { mobileProduct } from "../../lib/mobileBranding";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { getMessages, msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -20,7 +21,6 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText as Text } from "../../components/ui/AppText";
 import {
   createEnvironmentCommand,
   isAtomCommandInterrupted,
@@ -187,6 +187,57 @@ function useNotificationsReady(): boolean {
   );
 }
 
+function ChatNotificationSettings({ relay }: { relay: boolean }) {
+  const gt = useGT();
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const [savingOnlyWhenNeeded, setSavingOnlyWhenNeeded] = useState(false);
+  const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
+  const notificationsOnlyWhenNeeded =
+    AsyncResult.isSuccess(preferencesResult) &&
+    preferencesResult.value.notificationsOnlyWhenNeeded === true;
+  const handleOnlyWhenNeededChange = async (value: boolean) => {
+    setSavingOnlyWhenNeeded(true);
+    const saved = await savePreferences({ notificationsOnlyWhenNeeded: value });
+    if (relay && saved._tag === "Success") {
+      const registered = await runtime.runPromiseExit(
+        updateAgentAwarenessRegistrationPreferences({ notificationsOnlyWhenNeeded: value }),
+      );
+      if (Exit.isFailure(registered) && !Cause.hasInterruptsOnly(registered.cause)) {
+        Dialog.alert(
+          gt`Couldn't update notifications`,
+          gt`Your choice is saved, but this device could not reach ${{ product: "T3 Connect" }}. It will apply the next time you open the app.`,
+        );
+      }
+    }
+    setSavingOnlyWhenNeeded(false);
+  };
+
+  return (
+    <SettingsSection title={gt`Chat`}>
+      <SettingsSwitchRow
+        icon="bell.badge"
+        label={gt`In-app notifications`}
+        subtitle={gt`Show replies, failures and approvals from other chats while chatting.`}
+        value={
+          AsyncResult.isSuccess(preferencesResult) &&
+          preferencesResult.value.inAppNotificationsEnabled === true
+        }
+        disabled={!preferencesReady}
+        onValueChange={(value) => void savePreferences({ inAppNotificationsEnabled: value })}
+      />
+      <SettingsSwitchRow
+        icon="person.badge.clock"
+        label={gt`Only when a thread needs you`}
+        subtitle={gt`Approvals, questions and failures. Finished turns stay quiet.`}
+        disabled={!preferencesReady || savingOnlyWhenNeeded}
+        value={notificationsOnlyWhenNeeded}
+        onValueChange={(value) => void handleOnlyWhenNeededChange(value)}
+      />
+    </SettingsSection>
+  );
+}
+
 export function SettingsNotificationsRouteScreen() {
   const gt = useGT();
   if (!hasCloudPublicConfig()) {
@@ -196,9 +247,7 @@ export function SettingsNotificationsRouteScreen() {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerClassName="px-5 pt-4"
         >
-          <Text className="text-base text-foreground-muted">
-            {gt`Notifications require ${{ product: "T3 Connect" }} in this app build.`}
-          </Text>
+          <ChatNotificationSettings relay={false} />
         </ScrollView>
       </SettingsScreen>
     );
@@ -244,12 +293,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   const liveActivitiesPreferenceEnabled = AsyncResult.isSuccess(preferencesResult)
     ? preferencesResult.value.liveActivitiesEnabled !== false
     : true;
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const [savingOnlyWhenNeeded, setSavingOnlyWhenNeeded] = useState(false);
-  const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
-  const notificationsOnlyWhenNeeded =
-    AsyncResult.isSuccess(preferencesResult) &&
-    preferencesResult.value.notificationsOnlyWhenNeeded === true;
   const canClearLiveActivitiesPreference =
     AsyncResult.isSuccess(preferencesResult) &&
     preferencesResult.value.liveActivitiesEnabled !== false;
@@ -310,23 +353,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
         { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
       ],
     );
-  };
-
-  const handleOnlyWhenNeededChange = async (value: boolean) => {
-    setSavingOnlyWhenNeeded(true);
-    const saved = await savePreferences({ notificationsOnlyWhenNeeded: value });
-    if (saved._tag === "Success") {
-      const registered = await runtime.runPromiseExit(
-        updateAgentAwarenessRegistrationPreferences({ notificationsOnlyWhenNeeded: value }),
-      );
-      if (Exit.isFailure(registered) && !Cause.hasInterruptsOnly(registered.cause)) {
-        Dialog.alert(
-          gt`Couldn't update notifications`,
-          gt`Your choice is saved, but this device could not reach ${{ product: "T3 Connect" }}. It will apply the next time you open the app.`,
-        );
-      }
-    }
-    setSavingOnlyWhenNeeded(false);
   };
 
   const promptSignIn = () => {
@@ -468,7 +494,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
 
     Dialog.alert(
       gt`Disable notifications`,
-      gt`Open system Settings to disable notifications for ${{ product: "T3 Code" }}.`,
+      gt`Open system Settings to disable notifications for ${{ product: mobileProduct }}.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
@@ -575,6 +601,9 @@ function ConfiguredSettingsNotificationsRouteScreen() {
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
+        <ChatNotificationSettings
+          relay={agentAwarenessPlatform.supported && agentAwarenessPushAvailable}
+        />
         <SettingsSection title={gt`Agent activity`}>
           <SettingsSwitchRow
             icon="bell.badge"
@@ -590,19 +619,6 @@ function ConfiguredSettingsNotificationsRouteScreen() {
               agentAwarenessPushAvailable && notificationStatus === "enabled" && notificationsReady
             }
             onValueChange={handleDeviceNotificationsChange}
-          />
-          <SettingsSwitchRow
-            icon="person.badge.clock"
-            label={gt`Only when a thread needs you`}
-            subtitle={gt`Approvals, questions and failures. Finished turns stay quiet.`}
-            disabled={
-              !agentAwarenessPlatform.supported ||
-              !agentAwarenessPushAvailable ||
-              !preferencesReady ||
-              savingOnlyWhenNeeded
-            }
-            value={notificationsOnlyWhenNeeded}
-            onValueChange={(value) => void handleOnlyWhenNeededChange(value)}
           />
           <SettingsSwitchRow
             disabled={
@@ -646,7 +662,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
                 void openAndroidLiveUpdateSettings().catch(() => {
                   Dialog.alert(
                     gt`Couldn't open Settings`,
-                    gt`Open Android Settings, select ${{ product: "T3 Code" }}, then enable Live Updates in Notifications.`,
+                    gt`Open Android Settings, select ${{ product: mobileProduct }}, then enable Live Updates in Notifications.`,
                   );
                 });
               }}

@@ -4,7 +4,8 @@ import { useGT, useMessages } from "gt-react";
 import {
   Archive,
   ArrowLeft,
-  Bot,
+  MessageCircle,
+  MessagesSquare,
   CheckCheck,
   CheckSquare,
   ChevronDown,
@@ -12,20 +13,22 @@ import {
   CircleDot,
   Clock,
   Ellipsis,
+  GitBranch,
+  Monitor,
   FolderPlus,
-  ListFilter,
   Pin,
   Plus,
-  Search,
-  SquarePen,
   Trash2,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { openContextMenuFromKeyboard } from "../../contextMenuSource";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { usePrimarySettings } from "../../hooks/useSettings";
-import { shortcutLabelForCommand } from "../../keybindings";
+import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import {
+  updateClientSettings,
+  useClientSettingsHydrated,
+  usePrimarySettings,
+} from "../../hooks/useSettings";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { useSnoozeWakeClock } from "../Sidebar.logic";
 import { Button } from "../ui/button";
@@ -39,9 +42,21 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
+import { useEnvironmentLabel } from "../../state/environments";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { ProjectFavicon } from "../ProjectFavicon";
+import {
+  isDefaultSidebarRowLayout,
+  resolveSidebarRowLayout,
+  resolveSidebarRowLines,
+  sidebarRowItemFlexClassName,
+  type SidebarRowLayout,
+  type SidebarRowToken,
+} from "../sidebar/sidebarRowLayout";
+import { useCompanyProviders } from "./AgentModel";
 import { ProjectActions, ProjectList } from "./ProjectActions";
 import { useRoomActions } from "./RoomListActions";
-import { Branch, ProjectLabel, type useCompany, useGroupKeybindings } from "./Workspace";
+import { ProjectLabel, type useCompany } from "./Workspace";
 import {
   projectRemovalBlock,
   roomSections,
@@ -66,12 +81,26 @@ export type RoomListState = Pick<
   | "operate"
   | "environmentId"
   | "draftRef"
+  | "draftActionRef"
+  | "globalDraft"
   | "send"
-> & { data: Pick<NonNullable<Workspace["data"]>, "rooms" | "active"> };
+> & {
+  data: Pick<NonNullable<Workspace["data"]>, "rooms" | "active"> &
+    Partial<Pick<NonNullable<Workspace["data"]>, "profiles">>;
+};
 
-export function RoomList({ state }: { state: RoomListState }) {
+export function RoomList({
+  state,
+  header,
+  search,
+  searching,
+}: {
+  state: RoomListState;
+  header?: (actions: ReactNode) => ReactNode;
+  search?: ReactNode;
+  searching?: boolean;
+}) {
   const gt = useGT();
-  const shortcut = shortcutLabelForCommand(useGroupKeybindings(), "chat.new");
   const messages = useMessages();
   const settings = usePrimarySettings();
   const {
@@ -79,7 +108,6 @@ export function RoomList({ state }: { state: RoomListState }) {
     projects,
     room,
     selectRoom,
-    open,
     create,
     data,
     connected,
@@ -90,13 +118,23 @@ export function RoomList({ state }: { state: RoomListState }) {
   } = state;
   const [view, setView] = useState<RoomView>("live");
   const [selection, setSelection] = useState<string[] | null>(null);
-  const [workingFirst, setWorkingFirst] = useLocalStorage(
-    `chorus:working-first:${environmentId}`,
-    true,
-    Schema.Boolean,
-  );
+  const workingFirst = settings.sidebarWorkingShelfEnabled;
+  const environment = useEnvironmentLabel(environmentId);
+  const { instance } = useCompanyProviders();
+  const nativeLayout = resolveSidebarRowLayout(settings.sidebarRowLayout);
+  const layout = isDefaultSidebarRowLayout(nativeLayout) ? null : nativeLayout;
+  const hydrated = useClientSettingsHydrated();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 在本机设置加载后迁移一次旧侧栏的本地偏好。
+  useEffect(() => {
+    if (!hydrated || !environmentId) return;
+    const key = `chorus:working-first:${environmentId}`;
+    if (!readLocalStorageValue(key, true, Schema.Boolean)) {
+      void updateClientSettings({ sidebarWorkingShelfEnabled: false });
+      writeLocalStorageValue(key, null, null, Schema.NullOr(Schema.Boolean));
+    }
+  }, [environmentId, hydrated]);
   const now = useSnoozeWakeClock(data.rooms);
-  const { showMenu, clean, dialog, apply } = useRoomActions(state, setSelection);
+  const { showMenu, showDraftMenu, clean, dialog, apply } = useRoomActions(state, setSelection);
   const active = new Set(connected ? data.active : []);
   // 项目移除事件来自原生项目订阅，协作订阅要等下次对话变化才刷新。
   const projectIds = new Set<string>(projects.map((p) => p.id));
@@ -119,7 +157,74 @@ export function RoomList({ state }: { state: RoomListState }) {
   const renderRoom = (r: Room, p?: EnvironmentProject) => {
     const checked = selection?.includes(r.id);
     const title = r.title;
+    const draft = state.draftRef.current[r.id];
+    const hasDraft = room !== r.id && (draft?.text || draft?.files.length);
     const later = r.snoozedUntil && Date.parse(r.snoozedUntil) > now ? r.snoozedUntil : null;
+    const model = r.model ?? data.profiles?.find((person) => person.id === r.manager)?.model;
+    const icon = r.global ? <MessageCircle size={15} /> : <MessagesSquare size={15} />;
+    const titleNode = (wrap: boolean) => (
+      <>
+        {r.pinned && live && (
+          <Pin size={12} aria-label={gt`已置顶`} className="text-muted-foreground" />
+        )}
+        {r.unread && (
+          <span
+            role="img"
+            aria-label={gt`未读`}
+            className="size-1.5 shrink-0 rounded-full bg-info-foreground"
+          />
+        )}
+        <SharedTooltipTrigger
+          side="right"
+          label={title}
+          render={
+            <span
+              dir="auto"
+              className={
+                s.fill + (wrap ? " line-clamp-2 whitespace-normal wrap-anywhere" : " " + s.cut)
+              }
+            >
+              {!!hasDraft && (
+                <span className="mr-1 text-xs text-warning-foreground">{gt`草稿`}</span>
+              )}
+              {title}
+            </span>
+          }
+        />
+        {!!r.pending && (
+          <span
+            role="img"
+            aria-label={gt`待确认 ${{ count: r.pending }}`}
+            className="size-1.5 shrink-0 rounded-full bg-warning-foreground"
+          />
+        )}
+      </>
+    );
+    const status = (
+      <span
+        className={
+          selection
+            ? ""
+            : "min-w-5 group-hover/room:invisible group-focus-within/room:invisible pointer-coarse:invisible"
+        }
+      >
+        {!connected ? (
+          <small>{gt`离线`}</small>
+        ) : active.has(r.id) ? (
+          <small className={s.running}>
+            <CircleDot size={13} />
+            {gt`工作中`}
+          </small>
+        ) : trash && selection ? null : trash ? (
+          <small>{gt`恢复`}</small>
+        ) : (
+          <small>
+            {later && <Clock size={12} aria-label={gt`稍后处理`} />}
+            {later ? time(later) : r.lastAt ? time(r.lastAt) : ""}
+          </small>
+        )}
+      </span>
+    );
     const click = () => {
       if (selection) choose(r.id);
       else if (trash) {
@@ -146,7 +251,7 @@ export function RoomList({ state }: { state: RoomListState }) {
         <button
           disabled={trash && !operate}
           aria-current={room === r.id && !selection ? "page" : undefined}
-          aria-label={trash ? gt`恢复会话 · ${{ title }}` : title}
+          aria-label={trash && !selection ? gt`恢复会话 · ${{ title }}` : title}
           className={
             s.plain +
             " " +
@@ -156,57 +261,27 @@ export function RoomList({ state }: { state: RoomListState }) {
           }
           onClick={click}
         >
-          <span className={s.row}>
-            {r.pinned && live && (
-              <Pin size={12} aria-label={gt`已置顶`} className="text-muted-foreground" />
-            )}
-            {r.unread && (
-              <span
-                role="img"
-                aria-label={gt`未读`}
-                className="size-1.5 shrink-0 rounded-full bg-info-foreground"
-              />
-            )}
-            <SharedTooltipTrigger
-              side="right"
-              label={title}
-              render={
-                <span dir="auto" className={s.fill + " " + s.cut}>
-                  {title}
-                </span>
-              }
+          {layout ? (
+            <RoomRow
+              room={r}
+              layout={layout}
+              project={p}
+              title={titleNode}
+              status={status}
+              icon={icon}
+              environment={environment}
+              entry={model ? instance(model) : undefined}
             />
-            {!!r.pending && (
-              <span className="shrink-0 rounded bg-warning/10 px-1 text-2xs text-warning-foreground">{gt`待确认 ${{ count: r.pending }}`}</span>
-            )}
-            <span
-              className={
-                selection
-                  ? ""
-                  : "min-w-5 group-hover/room:invisible group-focus-within/room:invisible pointer-coarse:invisible"
-              }
-            >
-              {!connected ? (
-                <small>{gt`离线`}</small>
-              ) : active.has(r.id) ? (
-                <small className={s.running}>
-                  <CircleDot size={13} />
-                  {gt`工作中`}
-                </small>
-              ) : trash ? (
-                <small>{gt`恢复`}</small>
-              ) : (
-                <small>
-                  {later && <Clock size={12} aria-label={gt`稍后处理`} />}
-                  {later ? time(later) : r.lastAt ? time(r.lastAt) : ""}
-                </small>
-              )}
+          ) : (
+            <span className={s.row}>
+              {icon}
+              {titleNode(false)}
+              {status}
             </span>
-          </span>
-          {p && (
+          )}
+          {p && !live && (
             <span className={s.row + " " + s.subline}>
-              {live ? <Branch project={p} room={r} /> : <ProjectLabel project={p} />}
-              <Bot size={14} />
+              <ProjectLabel project={p} />
             </span>
           )}
         </button>
@@ -229,7 +304,11 @@ export function RoomList({ state }: { state: RoomListState }) {
   };
 
   const section = (entries: Room[], project?: EnvironmentProject) => {
-    const parts = roomSections(entries, active, workingFirst, now);
+    const ordered =
+      settings.sidebarThreadSortOrder === "created_at"
+        ? entries.toSorted((a, b) => (b.creationOrder ?? 0) - (a.creationOrder ?? 0))
+        : entries;
+    const parts = roomSections(ordered, active, workingFirst, now);
     const render = (r: Room) => renderRoom(r, project);
     const sub = (id: string, name: string, rows: Room[]) => {
       if (!rows.length) return null;
@@ -265,70 +344,126 @@ export function RoomList({ state }: { state: RoomListState }) {
     );
   };
   const globalRooms = byProject.get("") ?? [];
+  const draft = state.draftRef.current[""];
+  const hasDraft = !!(draft?.text || draft?.files.length || draft?.model || draft?.targetRoom);
   const approvals = live
     ? rooms
         .flatMap((r) => (r.approvals ?? []).map((plan) => ({ r, plan })))
         .sort((a, b) => b.plan.seq - a.plan.seq)
     : [];
+  const actions = (
+    <div className="flex min-w-0 items-center gap-1">
+      {selection ? (
+        <>
+          <Checkbox
+            checked={!!rooms.length && selected.length === rooms.length}
+            indeterminate={!!selected.length && selected.length !== rooms.length}
+            aria-label={gt`全选`}
+            onCheckedChange={(checked) => setSelection(checked ? rooms.map((r) => r.id) : [])}
+          />
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!selected.length}
+            className="flex-1"
+            aria-haspopup="menu"
+            onClick={(event) => void showMenu(event, selected)}
+          >
+            {gt`批量操作 (${{ count: selected.length }})`} <ChevronDown />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            aria-label={gt`取消多选`}
+            onClick={() => setSelection(null)}
+          >
+            <X />
+          </Button>
+        </>
+      ) : (
+        <>
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost-muted"
+                  aria-label={gt`管理会话`}
+                  title={gt`管理会话`}
+                />
+              }
+            >
+              <Ellipsis />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {live && (
+                <MenuCheckboxItem
+                  checked={workingFirst}
+                  onCheckedChange={(checked) =>
+                    void updateClientSettings({ sidebarWorkingShelfEnabled: checked })
+                  }
+                >{gt`工作中优先`}</MenuCheckboxItem>
+              )}
+              {operate && (
+                <MenuItem disabled={!rooms.length} onClick={() => setSelection([])}>
+                  <CheckSquare />
+                  {gt`多选会话`}
+                </MenuItem>
+              )}
+              {live && operate && (
+                <MenuItem
+                  disabled={!rooms.some((r) => r.unread)}
+                  onClick={() =>
+                    void apply(
+                      rooms.filter((r) => r.unread),
+                      "read",
+                    )
+                  }
+                >
+                  <CheckCheck />
+                  {gt`全部标为已读`}
+                </MenuItem>
+              )}
+              <MenuSeparator />
+              {!live && (
+                <MenuItem onClick={() => setView("live")}>
+                  <ArrowLeft />
+                  {gt`返回对话`}
+                </MenuItem>
+              )}
+              {view !== "archive" && (
+                <MenuItem onClick={() => setView("archive")}>
+                  <Archive />
+                  {gt`已归档 (${{ archiveCount }})`}
+                </MenuItem>
+              )}
+              {!trash && (
+                <MenuItem onClick={() => setView("trash")}>
+                  <Trash2 />
+                  {gt`回收站 (${{ trashCount }})`}
+                </MenuItem>
+              )}
+              {live && operate && <MenuItem onClick={clean}>{gt`清理空白会话…`}</MenuItem>}
+            </MenuPopup>
+          </Menu>
+        </>
+      )}
+    </div>
+  );
   return (
-    <div className={s.collaborationWorkspace + " " + s.sidebarRoot}>
-      <div className={s.rail}>
-        <div className={s.row + " " + s.railTools}>
-          {selection ? (
+    <>
+      {header?.(selection ? null : actions)}
+      <div className={s.collaborationWorkspace + " " + s.sidebarRoot}>
+        <div className={s.rail}>
+          {(selection || !header) && actions}
+          {live && !selection && search}
+          {!(live && searching && !selection) && (
             <>
-              <Checkbox
-                checked={!!rooms.length && selected.length === rooms.length}
-                indeterminate={!!selected.length && selected.length !== rooms.length}
-                aria-label={gt`全选`}
-                onCheckedChange={(checked) => setSelection(checked ? rooms.map((r) => r.id) : [])}
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!selected.length}
-                className="flex-1"
-                aria-haspopup="menu"
-                onClick={(event) => void showMenu(event, selected)}
-              >
-                {gt`批量操作 (${{ count: selected.length }})`} <ChevronDown />
-              </Button>
-              <Button
-                size="icon-sm"
-                variant="ghost-muted"
-                aria-label={gt`取消多选`}
-                onClick={() => setSelection(null)}
-              >
-                <X />
-              </Button>
-            </>
-          ) : (
-            <>
-              {live ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="flex-1 justify-start"
-                    title={shortcut ? gt`新建对话 (${{ shortcut }})` : gt`新建对话`}
-                    onClick={() => selectRoom("")}
-                  >
-                    <SquarePen />
-                    {gt`新建对话`}
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost-muted"
-                    aria-label={gt`搜索会话`}
-                    onClick={() => open("search")}
-                  >
-                    <Search />
-                  </Button>
-                </>
-              ) : (
+              {!live && (
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="flex-1 justify-start"
+                  className="w-full justify-start"
                   title={gt`返回对话`}
                   onClick={() => setView("live")}
                 >
@@ -336,188 +471,261 @@ export function RoomList({ state }: { state: RoomListState }) {
                   {trash ? gt`回收站` : gt`已归档`}
                 </Button>
               )}
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      size="icon-sm"
-                      variant="ghost-muted"
-                      aria-label={gt`管理会话`}
-                      title={gt`管理会话`}
-                    />
-                  }
-                >
-                  <ListFilter />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  {live && (
-                    <MenuCheckboxItem
-                      checked={workingFirst}
-                      onCheckedChange={setWorkingFirst}
-                    >{gt`工作中优先`}</MenuCheckboxItem>
-                  )}
-                  {operate && (
-                    <MenuItem disabled={!rooms.length} onClick={() => setSelection([])}>
-                      <CheckSquare />
-                      {gt`多选会话`}
-                    </MenuItem>
-                  )}
-                  {live && operate && (
-                    <MenuItem
-                      disabled={!rooms.some((r) => r.unread)}
-                      onClick={() =>
-                        void apply(
-                          rooms.filter((r) => r.unread),
-                          "read",
-                        )
-                      }
-                    >
-                      <CheckCheck />
-                      {gt`全部标为已读`}
-                    </MenuItem>
-                  )}
-                  <MenuSeparator />
-                  {!live && (
-                    <MenuItem onClick={() => setView("live")}>
-                      <ArrowLeft />
-                      {gt`返回对话`}
-                    </MenuItem>
-                  )}
-                  {view !== "archive" && (
-                    <MenuItem onClick={() => setView("archive")}>
-                      <Archive />
-                      {gt`已归档 (${{ archiveCount }})`}
-                    </MenuItem>
-                  )}
-                  {!trash && (
-                    <MenuItem onClick={() => setView("trash")}>
-                      <Trash2 />
-                      {gt`回收站 (${{ trashCount }})`}
-                    </MenuItem>
-                  )}
-                  {live && operate && <MenuItem onClick={clean}>{gt`清理空白会话…`}</MenuItem>}
-                </MenuPopup>
-              </Menu>
-            </>
-          )}
-        </div>
-        {!!approvals.length && !selection && (
-          <Menu>
-            <MenuTrigger
-              render={<Button className="w-full justify-start" size="sm" variant="ghost" />}
-            >
-              <CheckSquare />
-              {gt`待我确认 (${{ count: approvals.length }})`}
-              <ChevronDown className="ml-auto" />
-            </MenuTrigger>
-            <MenuPopup align="start" className="w-72">
-              {approvals.map(({ r, plan }) => (
-                <MenuItem
-                  key={plan.seq}
-                  onClick={() =>
-                    r.origin && plan.mirror
-                      ? selectRoom(r.origin, plan.mirror)
-                      : selectRoom(r.id, plan.seq)
-                  }
-                >
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate">{plan.title}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {projects.find((p) => p.id === r.projectId)?.title ?? gt`项目会话`} ·{" "}
-                      {r.title}
-                    </span>
-                  </span>
-                </MenuItem>
-              ))}
-            </MenuPopup>
-          </Menu>
-        )}
-        <div className={s.fill + " " + s.y}>
-          {!live ? (
-            rooms.length ? (
-              rooms.map((r) =>
-                renderRoom(
-                  r,
-                  projects.find((p) => p.id === r.projectId),
-                ),
-              )
-            ) : (
-              <p className="p-4 text-center text-xs text-muted-foreground">
-                {trash ? gt`回收站为空` : gt`暂无归档会话`}
-              </p>
-            )
-          ) : (
-            <>
-              {globalRooms.length > 0 && (
-                <>
-                  <button
-                    className={s.plain + " " + s.project}
-                    aria-expanded={!collapsed.includes("global")}
-                    onClick={() => toggle("global")}
-                  >
-                    {gt`全局对话`}
-                    {collapsed.includes("global") ? (
-                      <ChevronRight size={13} />
-                    ) : (
-                      <ChevronDown size={13} />
-                    )}
-                  </button>
-                  {!collapsed.includes("global") && section(globalRooms)}
-                </>
-              )}
-              <div className="mt-3 flex items-center justify-between px-2.5 pr-1 text-xs text-muted-foreground">
-                {gt`项目`}
-                <Button
-                  size="icon-sm"
-                  variant="ghost-muted"
-                  aria-label={gt`添加项目`}
-                  onClick={addProject}
-                >
-                  <FolderPlus />
-                </Button>
-              </div>
-              <ProjectList projects={projects}>
-                {(p) => {
-                  const folded = collapsed.includes(p.id);
-                  return (
-                    <div className={s.pgroup} key={p.id}>
-                      <div className={s.row + " " + s.projectTitle}>
-                        <ProjectActions
-                          project={p}
-                          removalBlock={() =>
-                            projectRemovalBlock(p.id, data, state.draftRef.current)
-                          }
-                        >
-                          <button
-                            aria-expanded={!folded}
-                            className={s.plain + " " + s.project + " " + s.fill}
-                            onClick={() => toggle(p.id)}
-                          >
-                            <ProjectLabel project={p} />
-                            {folded ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                          </button>
-                        </ProjectActions>
-                        {!p.archivedAt && (
-                          <Button
-                            variant="ghost-muted"
-                            size="icon-sm"
-                            aria-label={gt`${{ project: p.title }} 新建会话`}
-                            onClick={() => void create(p.id)}
-                          >
-                            <Plus />
-                          </Button>
+              <div className={s.fill + " " + s.y}>
+                {!live ? (
+                  rooms.length ? (
+                    rooms.map((r) =>
+                      renderRoom(
+                        r,
+                        projects.find((p) => p.id === r.projectId),
+                      ),
+                    )
+                  ) : (
+                    <p className="p-4 text-center text-xs text-muted-foreground">
+                      {trash ? gt`回收站为空` : gt`暂无归档会话`}
+                    </p>
+                  )
+                ) : (
+                  <>
+                    <div className="mt-4.5 mb-1 flex items-center justify-between pr-0.5 font-semibold text-muted-foreground">
+                      <button
+                        className={s.plain + " " + s.project + " " + s.fill}
+                        aria-expanded={!collapsed.includes("global")}
+                        onClick={() => toggle("global")}
+                      >
+                        {gt`全局对话`}
+                        {collapsed.includes("global") ? (
+                          <ChevronRight size={13} />
+                        ) : (
+                          <ChevronDown size={13} />
                         )}
-                      </div>
-                      {!folded && section(byProject.get(p.id) ?? [], p)}
+                      </button>{" "}
+                      {!!approvals.length && !selection && (
+                        <Menu>
+                          <MenuTrigger
+                            render={
+                              <Button
+                                size="xs"
+                                variant="ghost-muted"
+                                aria-label={gt`待我确认 (${{ count: approvals.length }})`}
+                                title={gt`待我确认`}
+                              />
+                            }
+                          >
+                            <CheckSquare />
+                            {approvals.length}
+                          </MenuTrigger>
+                          <MenuPopup align="start" className="w-72">
+                            {approvals.map(({ r, plan }) => (
+                              <MenuItem
+                                key={plan.seq}
+                                onClick={() =>
+                                  r.origin && plan.mirror
+                                    ? selectRoom(r.origin, plan.mirror)
+                                    : selectRoom(r.id, plan.seq)
+                                }
+                              >
+                                <span className="flex min-w-0 flex-col">
+                                  <span className="truncate">{plan.title}</span>
+                                  <span className="truncate text-xs text-muted-foreground">
+                                    {projects.find((p) => p.id === r.projectId)?.title ??
+                                      gt`项目会话`}{" "}
+                                    · {r.title}
+                                  </span>
+                                </span>
+                              </MenuItem>
+                            ))}
+                          </MenuPopup>
+                        </Menu>
+                      )}
+                      <Button
+                        variant="ghost-muted"
+                        size="icon-sm"
+                        aria-label={gt`新建全局对话`}
+                        onClick={() => selectRoom("")}
+                      >
+                        <Plus />
+                      </Button>
                     </div>
-                  );
-                }}
-              </ProjectList>
+                    {!collapsed.includes("global") && (
+                      <>
+                        {section(globalRooms)}
+                        {!selection && (!room || state.globalDraft || hasDraft) && (
+                          <button
+                            className={
+                              s.plain +
+                              " " +
+                              s.child +
+                              " w-full select-none" +
+                              (!room ? " " + s.active : "")
+                            }
+                            aria-current={!room ? "page" : undefined}
+                            aria-label={gt`新对话`}
+                            onContextMenu={(event) => void showDraftMenu(event)}
+                            onKeyDown={openContextMenuFromKeyboard}
+                            onClick={() => selectRoom("")}
+                          >
+                            <span className={s.row}>
+                              <MessageCircle size={15} />
+                              <span className={s.fill + " " + s.cut}>{gt`新对话`}</span>
+                              <small>{hasDraft ? gt`草稿` : !room ? gt`刚刚` : null}</small>
+                            </span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                    <div className="mt-4.5 flex items-center justify-between pr-0.5 pl-2.25 text-xs font-semibold text-muted-foreground">
+                      {gt`项目`}
+                      <Button
+                        size="icon-sm"
+                        variant="ghost-muted"
+                        aria-label={gt`添加项目`}
+                        onClick={addProject}
+                      >
+                        <FolderPlus />
+                      </Button>
+                    </div>
+                    <ProjectList projects={projects}>
+                      {(p) => {
+                        const folded = collapsed.includes(p.id);
+                        return (
+                          <div className={s.pgroup} key={p.id}>
+                            <div className={s.row + " " + s.projectTitle}>
+                              <ProjectActions
+                                project={p}
+                                removalBlock={() =>
+                                  projectRemovalBlock(p.id, data, state.draftRef.current)
+                                }
+                              >
+                                <button
+                                  aria-expanded={!folded}
+                                  className={s.plain + " " + s.project + " " + s.fill}
+                                  onClick={() => toggle(p.id)}
+                                >
+                                  {folded ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                                  <ProjectLabel project={p} folded={folded} />
+                                </button>
+                              </ProjectActions>
+                              {!p.archivedAt && (
+                                <Button
+                                  variant="ghost-muted"
+                                  size="icon-sm"
+                                  aria-label={gt`${{ project: p.title }} 新建会话`}
+                                  onClick={() => void create(p.id)}
+                                >
+                                  <Plus />
+                                </Button>
+                              )}
+                            </div>
+                            {!folded && (
+                              <div className="pl-3.75">{section(byProject.get(p.id) ?? [], p)}</div>
+                            )}
+                          </div>
+                        );
+                      }}
+                    </ProjectList>
+                  </>
+                )}
+              </div>
             </>
           )}
         </div>
       </div>
       {dialog}
-    </div>
+    </>
   );
+}
+
+function RoomRow({
+  room,
+  project,
+  layout,
+  status,
+  icon,
+  title,
+  environment,
+  entry,
+}: {
+  room: Room;
+  project: EnvironmentProject | undefined;
+  layout: SidebarRowLayout;
+  status: ReactNode;
+  icon: ReactNode;
+  title: (wrap: boolean) => ReactNode;
+  environment: string | null;
+  entry: ReturnType<ReturnType<typeof useCompanyProviders>["instance"]>;
+}) {
+  const gt = useGT();
+  const node = (t: SidebarRowToken) => {
+    switch (t.id) {
+      case "title":
+        return title(t.form === "wrap");
+      case "projectIcon":
+        return project ? <ProjectFavicon project={project} className="size-4" /> : icon;
+      case "projectName":
+        return room.global ? gt`全局对话` : project?.title;
+      case "environment":
+        return t.form === "compact" && environment ? (
+          <Monitor size={13} aria-label={environment} />
+        ) : (
+          environment
+        );
+      case "branch":
+        return t.form === "compact" && room.branch ? (
+          <GitBranch size={13} aria-label={room.branch} />
+        ) : (
+          room.branch
+        );
+      case "time":
+        return status;
+      case "spacer":
+        return "";
+      case "agents":
+        return entry ? (
+          <ProviderInstanceIcon
+            driverKind={entry.driverKind}
+            displayName={entry.displayName}
+            accentColor={entry.accentColor}
+            acpRegistryAgentId={entry.acpRegistryAgentId}
+            acpRegistryIconUrl={entry.acpRegistryIconUrl}
+            size="compact"
+            className="size-4"
+          />
+        ) : null;
+      default:
+        return null;
+    }
+  };
+  const lanes = ["top", "middle", "bottom"] as const;
+  const lines = resolveSidebarRowLines({
+    lines: layout,
+    keepLines: layout.keepLines,
+    titleLine: lanes.find((k) => layout[k].some((t) => t.id === "title")) ?? "top",
+    hasContent: (t) => node(t) != null,
+  });
+  return lanes.map((lane) => {
+    const tokens = lines[lane];
+    if (!tokens) return null;
+    const stretch = !tokens.some((t) => t.id === "spacer");
+    return (
+      <span className={s.row + " min-h-4"} key={lane}>
+        {tokens.map((t) => {
+          const value = node(t);
+          return value == null ? null : (
+            <span
+              key={t.key}
+              className={
+                sidebarRowItemFlexClassName(t, stretch) +
+                (t.id === "title"
+                  ? " flex items-center gap-1.5"
+                  : " truncate text-xs text-muted-foreground")
+              }
+            >
+              {value}
+            </span>
+          );
+        })}
+      </span>
+    );
+  });
 }

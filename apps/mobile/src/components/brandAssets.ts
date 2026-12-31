@@ -1,9 +1,12 @@
 import Constants from "expo-constants";
 
+import { isChorus } from "../lib/mobileBranding";
+
 const appVariant = Constants.expoConfig?.extra?.appVariant;
 
-export const T3_CODE_BRAND_MARK_SOURCE =
-  appVariant === "development"
+export const T3_CODE_BRAND_MARK_SOURCE = isChorus
+  ? require("../../../../assets/chorus/icon.png")
+  : appVariant === "development"
     ? require("../../../../assets/dev/blueprint-web-apple-touch-180.png")
     : appVariant === "preview"
       ? require("../../../../assets/nightly/nightly-web-apple-touch-180.png")

@@ -90,7 +90,9 @@ export const makeRecovery = Effect.fn("Recovery.make")(function* (
     prompt: string | null;
     version: number;
     consumed: string | null;
-  }>`SELECT w.source,w.room,w.manager,w.plan,w.prompt,w.grant_version AS version,w.consumed
+    reply_model: string | null;
+    reply_to: string | null;
+  }>`SELECT w.source,w.room,w.manager,w.plan,w.prompt,w.grant_version AS version,w.consumed,w.reply_model,w.reply_to
     FROM collaboration_wakes w LEFT JOIN collaboration_executions x ON x.id=w.consumed
     WHERE (${room} IS NULL OR w.room=${room}) AND w.failure IS NULL AND
       (w.consumed IS NULL OR x.state IN ('queued','running') OR

@@ -26,6 +26,18 @@ export function collaborationAccess(
     return undefined;
   return snapshot.collaborationAccess;
 }
+// 旧实例仅发布资料范围。附件格式和运行中追加由各自的原生能力决定。
+export function collaborationTextOnly(snapshot: ServerProvider | undefined) {
+  return (
+    snapshot?.collaborationFeatures?.textAttachmentsOnly ??
+    snapshot?.collaborationAccess === "brief"
+  );
+}
+export function collaborationQueueOnly(snapshot: ServerProvider | undefined) {
+  return snapshot?.collaborationFeatures
+    ? !snapshot.collaborationFeatures.steering
+    : snapshot?.collaborationAccess === "brief";
+}
 export const workThreadPrefix = "collab-";
 export const supervisorId = "supervisor";
 const Id = Schema.NonEmptyString.check(Schema.isMaxLength(100));
@@ -356,6 +368,7 @@ const Profile = Schema.Struct({
 });
 export type Profile = typeof Profile.Type;
 const WorkUpdate = Schema.Struct({
+  messageId: Schema.optionalKey(Schema.NullOr(Request)),
   seq: Schema.Int,
   execution: Id,
   kind: Schema.Literals(["steer", "stop", "queue"]),
@@ -424,6 +437,7 @@ export const CollaborationCommand = Schema.Union([
       "archive",
       "restore",
       "delete",
+      "purge",
       "read",
       "unread",
       "group",
@@ -515,6 +529,9 @@ export const CollaborationCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("model"), room: Id, model: Schema.NullOr(ModelSelection) }),
   Schema.Struct({
     kind: Schema.Literal("send"),
+    workReply: Schema.optionalKey(
+      Schema.Struct({ threadId: Id, model: Schema.optionalKey(ModelSelection) }),
+    ),
     targetRoom: Schema.optionalKey(Id),
     targetWorkspaceVersion: Schema.optionalKey(Schema.Int),
     room: Id,
@@ -529,6 +546,12 @@ export const CollaborationCommand = Schema.Union([
   }),
 ]);
 export type CollaborationCommand = typeof CollaborationCommand.Type;
+export const LiveReplyRequest = Schema.Struct({
+  room: Id,
+  execution: Id,
+  runId: Schema.NonEmptyString,
+});
+export type LiveReplyRequest = typeof LiveReplyRequest.Type;
 export const CollaborationWindow = Schema.Struct({
   before: Schema.optionalKey(Schema.Int),
   from: Schema.optionalKey(Schema.Int),
@@ -536,6 +559,7 @@ export const CollaborationWindow = Schema.Struct({
 export type CollaborationWindow = typeof CollaborationWindow.Type;
 export const messageEdits = Schema.Array(Schema.Struct({ text: Schema.String, at: Schema.String }));
 const CollaborationMessage = Schema.Struct({
+  workRequest: Schema.optionalKey(Request),
   seq: Schema.Number,
   edits: Schema.optionalKey(messageEdits),
   originalText: Schema.optionalKey(Schema.String),
@@ -554,7 +578,17 @@ const CollaborationMessage = Schema.Struct({
 export const PendingApprovals = Schema.Array(
   Schema.Struct({ seq: Schema.Int, title: Schema.String, mirror: Schema.NullOr(Schema.Int) }),
 );
+// 空房间号用于首次发送前的全局对话。空字符串保留这个入口，null 显式移除草稿。
+export const CollaborationDraft = Schema.Struct({
+  room: Schema.String.check(Schema.isMaxLength(100)),
+  revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  text: Schema.NullOr(Schema.String.check(Schema.isMaxLength(12000))),
+});
+export type CollaborationDraft = typeof CollaborationDraft.Type;
+
 export const CollaborationState = Schema.Struct({
+  draftSync: Schema.optionalKey(Schema.Boolean),
+  liveReplies: Schema.optionalKey(Schema.Boolean),
   linkedInboxes: Schema.optionalKey(Schema.Array(Schema.Struct({ room: Id, source: Schema.Int }))),
   linkedExecutions: Schema.optionalKey(
     Schema.Array(
@@ -584,6 +618,9 @@ export const CollaborationState = Schema.Struct({
         seq: Schema.Int,
         target: Schema.Int,
         kind: Schema.Literals(["routed", "reply", "error", "approval", "revoke", "adjust"]),
+        resultOf: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+        assigned: Schema.optionalKey(Schema.Int),
+        reported: Schema.optionalKey(Schema.Int),
         plan: Schema.optionalKey(Plan),
       }),
     ),
@@ -612,8 +649,10 @@ export const CollaborationState = Schema.Struct({
       worktreePath: WorktreePath,
       branch: Schema.NullOr(Schema.String),
       workspaceVersion: Schema.Int,
+      creationOrder: Schema.optionalKey(Schema.Int),
       lastAt: Schema.NullOr(Schema.String),
       lastSeq: Schema.optionalKey(Schema.Int),
+      lastAlert: Schema.optionalKey(Schema.NullOr(Schema.Literals(["approval", "reply", "error"]))),
       messageVersion: Schema.optionalKey(Schema.Int),
       origin: Schema.optionalKey(Schema.NullOr(Id)),
       pinned: Schema.optionalKey(Schema.Boolean),

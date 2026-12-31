@@ -1,3 +1,4 @@
+import { mobileProduct } from "../../lib/mobileBranding";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -338,7 +339,7 @@ export function ReadAloudSection() {
                   ? readAloudController.stop()
                   : void readAloudController.start(
                       "preview",
-                      gt`This is T3 Code. Your agent’s response is ready to read aloud.`,
+                      gt`This is ${{ product: mobileProduct }}. Your agent’s response is ready to read aloud.`,
                       settings,
                     )
               }

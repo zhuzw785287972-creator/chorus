@@ -274,7 +274,7 @@ export function upsertProviderWorkspaceSnapshot(
 
 const shouldRetainMissingProviderModels = (provider: ServerProvider): boolean => {
   // 本机隔离会话只能使用本次配置允许的模型。
-  if (provider.collaborationAccess === "brief") return false;
+  if (provider.collaborationFeatures || provider.collaborationAccess === "brief") return false;
   if (provider.driver === ProviderDriverKind.make("pi")) {
     // Pi auth becomes known only after inventory discovery: empty means unauthenticated; failed/interactive discovery preserves unknown auth and cached models.
     return !(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ompPromptUsage } from "./ompCollaboration.ts";
+import * as Effect from "effect/Effect";
+import { ompPromptUsage, steerOmp } from "./ompCollaboration.ts";
 import { localOmpModels } from "./localOmp.ts";
 
 describe("本机 OMP 模型配置", () => {
@@ -39,6 +40,31 @@ describe("本机 OMP 模型配置", () => {
     expect(localOmpModels("providers: [apiKey: not-a-real-key")).toBeUndefined();
   });
 });
+
+it.effect("只有同一轮已接收才确认 OMP 追加成功，不重启也不自动发起新轮次", () =>
+  Effect.gen(function* () {
+    const calls: unknown[] = [];
+    for (const outcome of ["promptRequired", "injected"]) {
+      const target = {
+        request: (method: string, params: unknown) => {
+          calls.push({ method, params });
+          return Effect.succeed({ outcome, queue: "steering" });
+        },
+      };
+      expect(yield* Effect.isSuccess(steerOmp(target, "s-1", "补充"))).toBe(outcome === "injected");
+    }
+    expect(calls).toEqual(
+      Array.from({ length: 2 }, () => ({
+        method: "_session/steering",
+        params: {
+          sessionId: "s-1",
+          prompt: [{ type: "text", text: "补充" }],
+          _meta: { steering: { queue: "steering" } },
+        },
+      })),
+    );
+  }),
+);
 
 describe("本机 OMP 用量", () => {
   it("把独立上报的缓存读写纳入总输入，保留真实输出", () => {

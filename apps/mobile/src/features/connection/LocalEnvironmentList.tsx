@@ -1,3 +1,4 @@
+import { MOBILE_SHAPE } from "../../lib/designTokens";
 import { T } from "gt-react-native";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ComponentProps } from "react";
@@ -34,7 +35,8 @@ export function LocalEnvironmentList({
     return (
       <View
         collapsable={false}
-        className="items-center gap-3 rounded-[24px] bg-grouped-card px-6 py-8"
+        style={{ borderRadius: MOBILE_SHAPE.card }}
+        className="items-center gap-3 bg-grouped-card px-6 py-8"
       >
         <View className="h-12 w-12 items-center justify-center rounded-[16px] bg-subtle">
           <SymbolView
@@ -56,7 +58,11 @@ export function LocalEnvironmentList({
   }
 
   return (
-    <View collapsable={false} className="overflow-hidden rounded-[24px] bg-grouped-card">
+    <View
+      collapsable={false}
+      style={{ borderRadius: MOBILE_SHAPE.card }}
+      className="overflow-hidden bg-grouped-card"
+    >
       {environments.map((environment) => (
         <View key={environment.environmentId} collapsable={false}>
           <ConnectionEnvironmentRow

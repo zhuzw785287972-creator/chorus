@@ -1,9 +1,32 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ComposerContextId } from "@t3tools/contracts/composerContext";
-import { ENRICHED_INLINE_FILE_LINK_REGEX, threadChipTargets } from "./enrichedLinkPresentation";
+import {
+  ENRICHED_INLINE_FILE_LINK_REGEX,
+  enrichedTextLinkRegex,
+  threadChipTargets,
+} from "./enrichedLinkPresentation";
 
 describe("Enriched link presentation", () => {
+  it("recognizes only whole member names, including spaces and punctuation, without affecting model links", () => {
+    const names = ["Java", "Java 后端", "助理", "C++ (QA)"];
+    const plain = enrichedTextLinkRegex();
+    expect(plain).toBeNull();
+    const pattern = enrichedTextLinkRegex(undefined, undefined, names);
+    expect(pattern!.source).not.toMatch(/\(\?<[!=][^)]*[*+{]/u);
+    const line = "@Java 后端 检查\n@助理，结果 @C++ (QA)：account@Java.com @JavaScript @助理员";
+    expect(line.match(new RegExp(pattern!.source, "gu"))).toEqual([
+      "@Java 后端",
+      "@助理",
+      "@C++ (QA)",
+    ]);
+    const models = [
+      { source: "@codex:sol", label: "Sol", providerLabel: "Codex", driver: "codex" },
+    ];
+    expect(enrichedTextLinkRegex(undefined, models, names)?.test("@codex:sol")).toBe(true);
+    expect(enrichedTextLinkRegex(undefined, models)?.test("@助理 ")).toBe(false);
+  });
+
   it("recognizes file-shaped code without turning commands or URLs into links", () => {
     for (const path of [
       "src/app.tsx",

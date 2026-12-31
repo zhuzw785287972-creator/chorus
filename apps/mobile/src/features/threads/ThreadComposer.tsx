@@ -9,7 +9,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { saveMobilePreferences } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { pastedTextDisposition, replaceTextSelection } from "@t3tools/client-runtime/text-paste";
@@ -503,6 +503,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     insertComposerDraftText(composerDraftKey, `${prefix}${reference} `, target);
   };
   const composerMenu = useComposerCommandMenu({
+    showSkillsInSlashMenu: useAtomValue(
+      mobilePreferencesAtom,
+      (state) => !AsyncResult.isSuccess(state) || state.value.showSkillsInSlashMenu !== false,
+    ),
     projects,
     draftMessage: draftMessage,
     ownerKey: composerDraftKey,

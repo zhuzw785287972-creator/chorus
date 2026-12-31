@@ -1,3 +1,4 @@
+import { isChorus } from "../../lib/mobileBranding";
 import { GlassView } from "expo-glass-effect";
 import { Pressable, View } from "react-native";
 import { withUniwind } from "uniwind";
@@ -66,7 +67,11 @@ export function Chip(props: {
       <View
         className={cn(
           layout,
-          props.selected ? "bg-primary" : small ? "bg-grouped-card" : "bg-subtle",
+          props.selected
+            ? "bg-primary"
+            : small || (isChorus && props.glass)
+              ? "bg-grouped-card"
+              : "bg-subtle",
         )}
       >
         {content}
@@ -80,7 +85,10 @@ export function Chip(props: {
       disabled={props.disabled}
       onPress={props.onPress}
       hitSlop={6}
-      className={props.disabled ? "opacity-45" : "active:opacity-70"}
+      className={cn(
+        isChorus && props.glass && "android:min-h-[48px] android:justify-center",
+        props.disabled ? "opacity-45" : "active:opacity-70",
+      )}
     >
       {body}
     </Pressable>

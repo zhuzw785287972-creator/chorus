@@ -34,6 +34,7 @@ import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
+import { WorkThreadContext } from "../collaboration/WorkThreadContext";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -41,12 +42,25 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
+  const work = use(WorkThreadContext);
+  const messages = useMessages();
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
     row.message.streaming ? ctx.threadRef : null,
     row.projectedItem?.item.id,
   );
-  const text = liveText ?? row.message.text;
+  const [showOriginal, setShowOriginal] = useState(false);
+  const nativeText = liveText ?? row.message.text;
+  const runId = row.projectedItem?.item.runId;
+  const published =
+    work &&
+    work.threadId === ctx.threadRef?.threadId &&
+    runId &&
+    !row.message.streaming &&
+    nativeText.trimStart().startsWith("{")
+      ? work.published.get(runId)
+      : undefined;
+  const text = published && !showOriginal && !ctx.findActive ? published : nativeText;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
@@ -54,7 +68,35 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
-        <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        {work && work.threadId === ctx.threadRef?.threadId ? (
+          <div className="flex min-w-0 items-start gap-2.5">
+            {work.agent}
+            <time
+              className="shrink-0 text-xs leading-5.5 text-muted-foreground"
+              dateTime={row.message.createdAt}
+            >
+              {formatDayAwareTimestamp(
+                row.message.createdAt,
+                ctx.timestampFormat,
+                undefined,
+                undefined,
+                messages,
+              )}
+            </time>
+            {published && (
+              <button
+                type="button"
+                className="ml-auto shrink-0 text-xs text-muted-foreground hover:text-foreground"
+                aria-expanded={showOriginal}
+                onClick={() => setShowOriginal(!showOriginal)}
+              >
+                {showOriginal ? gt`收起原文` : gt`查看原始回复`}
+              </button>
+            )}
+          </div>
+        ) : (
+          <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        )}
         <div
           data-thread-find-text="true"
           ref={readAloudHighlightRoot(readAloudId)}

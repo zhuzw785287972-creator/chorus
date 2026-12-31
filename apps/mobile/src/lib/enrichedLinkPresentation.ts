@@ -193,9 +193,19 @@ export function enrichedModelDetails(model: SelectableMarkdownModel) {
 export function enrichedTextLinkRegex(
   skills?: ReadonlyArray<SelectableMarkdownSkill>,
   models?: ReadonlyArray<SelectableMarkdownModel>,
+  memberNames?: readonly string[],
 ) {
   const patterns = [enrichedSkillLinkRegex(skills), enrichedModelLinkRegex(models)]
     .filter((pattern) => pattern !== null)
     .map((pattern) => `(?:${pattern.source})`);
+  if (memberNames?.length) {
+    const names = [...memberNames]
+      .sort((a, b) => b.length - a.length)
+      .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    // 原生链接识别只接受定长的前置边界，与模型提及使用同一种写法。
+    patterns.push(
+      `(?<![^\\s,，、:：;；（(「【\\u200E\\u200F])@(?:${names.join("|")})(?=$|[\\s，。：；、！？,.:;!?])`,
+    );
+  }
   return patterns.length ? new RegExp(patterns.join("|"), "u") : null;
 }

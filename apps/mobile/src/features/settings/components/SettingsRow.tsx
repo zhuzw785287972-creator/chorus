@@ -12,7 +12,10 @@ import { openSettings, pushSettingsPage } from "../settings-navigation";
 
 export function SettingsRow(props: {
   readonly disabled?: boolean;
-  readonly icon: ComponentProps<typeof ListRow>["icon"];
+  readonly icon?: ComponentProps<typeof ListRow>["icon"];
+  readonly detailMark?: ComponentProps<typeof ListRow>["detailMark"];
+  readonly leading?: ComponentProps<typeof ListRow>["leading"];
+  readonly onSelect?: ((page: SettingsPageTarget) => void) | undefined;
   readonly label: string;
   readonly value?: string;
   readonly valuePosition?: "below" | "trailing";
@@ -27,8 +30,10 @@ export function SettingsRow(props: {
   const valueBelow =
     props.valuePosition === "below" ||
     (props.valuePosition === undefined && Platform.OS === "android");
+  const active = sidebar?.selected === props.target && !!props.target && !!props.onSelect;
   const content = {
-    icon: props.icon,
+    ...(props.icon ? { icon: props.icon } : { leading: props.leading }),
+    detailMark: props.detailMark,
     label: props.label,
     description: valueBelow ? props.value : undefined,
     detail: valueBelow ? undefined : props.value,
@@ -36,7 +41,8 @@ export function SettingsRow(props: {
   };
   const onPress = () => {
     if (props.target) {
-      if (inList) openSettings(navigation, props.target);
+      if (props.onSelect) props.onSelect(props.target);
+      else if (inList) openSettings(navigation, props.target);
       else pushSettingsPage(navigation, props.target);
     } else if (props.fullScreenTarget) {
       navigation.navigate(props.fullScreenTarget);
@@ -53,9 +59,9 @@ export function SettingsRow(props: {
         accessibilityState={{ disabled: Boolean(props.disabled), selected }}
         disabled={props.disabled}
         onPress={onPress}
-        className={cn("rounded-2xl", selected && "bg-thread-selected")}
+        className={cn("rounded-2xl", selected && (active ? "bg-secondary" : "bg-thread-selected"))}
       >
-        <ListRowLayout {...content} />
+        <ListRowLayout {...content} tone={active ? "primary" : "default"} />
       </RowPressable>
     );
   }

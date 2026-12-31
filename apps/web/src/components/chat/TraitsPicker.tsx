@@ -5,6 +5,7 @@ import {
   replaceDescriptorCurrentValue,
   selectableProviderOptionChoices,
   isReasoningSelect,
+  isReasoningControl,
 } from "@t3tools/client-runtime/model-traits";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools/contracts/model";
@@ -18,7 +19,7 @@ import {
   isClaudeUltrathinkPrompt,
   resolveSelectableModel,
 } from "@t3tools/shared/model";
-import { type M, mSource, msg, T, useMessages, type Msg } from "gt-react";
+import { type M, mSource, msg, T, useMessages, useLocale, type Msg } from "gt-react";
 import { memo } from "react";
 import { GaugeIcon } from "lucide-react";
 import {
@@ -308,7 +309,35 @@ export interface TraitsMenuContentProps {
 
 export type TraitsSelectionInput = TraitsMenuContentProps & TraitsPersistence;
 
-/** The model's traits with their shown values, and writers that persist a change. */
+const traitLabels = new Map([
+  ["low", "低"],
+  ["medium", "中"],
+  ["high", "高"],
+  ["xhigh", "超高"],
+  ["max", "最高"],
+  ["minimal", "极低"],
+  ["none", "关闭"],
+  ["default", "标准"],
+  ["priority", "快速"],
+]);
+
+function displayTrait(
+  descriptor: ProviderOptionDescriptor,
+  resolve: MessageResolver,
+): ProviderOptionDescriptor {
+  const reasoning = isReasoningControl(descriptor);
+  if (descriptor.type !== "select" || (!reasoning && descriptor.id !== "serviceTier"))
+    return descriptor;
+  return {
+    ...descriptor,
+    label: reasoning ? resolve(msg("Reasoning effort")) : resolve(msg("响应速度")),
+    options: descriptor.options.map((option) => ({
+      ...option,
+      label: traitLabels.get(option.id) ?? option.label,
+    })),
+  };
+}
+
 export function useTraitsSelection({
   provider,
   instanceId,
@@ -353,8 +382,15 @@ export function useTraitsSelection({
     includePlanAgent,
     resolve,
   });
+  const locale = useLocale();
+  const descriptors =
+    locale.startsWith("zh") && !selected.modelIsUnavailable
+      ? selected.descriptors.map((d) => displayTrait(d, resolve))
+      : selected.descriptors;
   return {
     ...selected,
+    descriptors,
+    selectDescriptors: descriptors.filter((d) => d.type === "select"),
     /** The option a select shows, where an Ultrathink prompt owns the primary select. */
     selectValue: (descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>) =>
       selected.ultrathinkPromptControlled && descriptor.id === selected.primarySelectDescriptor?.id
@@ -388,10 +424,14 @@ export const ULTRATHINK_IN_BODY_NOTE = msg(
   'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
 );
 
-type TraitsPickerProps = TraitsSelectionInput & { closeOnClick?: boolean };
+type TraitsPickerProps = TraitsSelectionInput & {
+  closeOnClick?: boolean;
+  onResetEffort?: () => void;
+};
 
 const TraitsMenuContent = memo(function TraitsMenuContentImpl({
   closeOnClick = true,
+  onResetEffort,
   ...props
 }: TraitsPickerProps) {
   const traits = useTraitsSelection(props);
@@ -448,13 +488,22 @@ const TraitsMenuContent = memo(function TraitsMenuContentImpl({
             ) : null}
             <MenuRadioGroup
               value={traits.selectValue(descriptor)}
-              onValueChange={(value) => traits.changeSelect(descriptor, value)}
+              onValueChange={(value) =>
+                value === "" && onResetEffort
+                  ? onResetEffort()
+                  : traits.changeSelect(descriptor, value)
+              }
             >
+              {onResetEffort && isReasoningSelect(descriptor) && (
+                <MenuRadioItem value="" closeOnClick={closeOnClick}>
+                  <T>Default</T>
+                </MenuRadioItem>
+              )}
               {selectableProviderOptionChoices(descriptor).map((option) => (
                 <MenuRadioItem
                   key={option.id}
                   value={option.id}
-                  hideIndicator
+                  hideIndicator={!onResetEffort}
                   closeOnClick={closeOnClick}
                   disabled={ultrathinkInBodyText && descriptor.id === primarySelectDescriptor?.id}
                 >
@@ -523,7 +572,7 @@ export const TraitsPicker = memo(function TraitsPicker({
   if (!traits.hasAnyControls) {
     return null;
   }
-  const { label: triggerLabel } = buildTraitsTriggerDisplay(
+  const { label } = buildTraitsTriggerDisplay(
     {
       descriptors: traits.descriptors,
       primarySelectDescriptorId: traits.primarySelectDescriptor?.id ?? null,
@@ -536,6 +585,7 @@ export const TraitsPicker = memo(function TraitsPicker({
     },
     resolve,
   );
+  const triggerLabel = label || traits.primarySelectDescriptor?.label || "";
   const isCodexStyle = props.provider === "codex";
 
   return (

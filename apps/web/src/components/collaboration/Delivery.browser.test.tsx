@@ -3,6 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
+import { getClientSettings, __setClientSettingsForTests } from "../../hooks/useSettings";
+import { RoomPanel } from "./ReviewPanel";
 import { DeliveryControl } from "./Delivery";
 
 const subject = { room: "actual-project", seq: 37, digest: "snapshot" };
@@ -28,7 +30,7 @@ const source: DeliveryPreview = {
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const checkbox = (path: string) =>
   page.getByRole("checkbox", { name: "选择 " + path, exact: true });
-const open = () => button("查看交付差异").click();
+const open = () => expect.element(checkbox("freight.ts")).toBeVisible();
 const request = () =>
   vi.fn(async (input: DeliveryRequest): Promise<DeliveryPreview | string> =>
     input.action === "apply"
@@ -45,7 +47,16 @@ const fixture = (
   send: ReturnType<typeof request>,
   props: { canWrite?: boolean; busy?: boolean; inactive?: boolean } = {},
 ) => (
-  <DeliveryControl plan={plan} request={send} canWrite busy={false} inactive={false} {...props} />
+  <DeliveryControl
+    compact
+    close={() => {}}
+    plan={plan}
+    request={send}
+    canWrite
+    busy={false}
+    inactive={false}
+    {...props}
+  />
 );
 
 it("reviews actual file contents and checks, then explicitly applies and reverts one selected project file", async () => {
@@ -95,6 +106,21 @@ it("reviews actual file contents and checks, then explicitly applies and reverts
     paths: ["freight.ts"],
   });
   await expect.element(page.getByText("已撤销 1 个文件的变更。")).toBeVisible();
+});
+
+it("keeps the conflict disabled without repeating the same access warning", async () => {
+  const warning = "原开发授权已失效。";
+  const send = request().mockResolvedValue({
+    ...source,
+    warning,
+    files: source.files.map((file) =>
+      file.state === "conflict" ? { ...file, reason: warning } : file,
+    ),
+  });
+  await using _screen = await render(fixture(send));
+  await open();
+  await expect.element(checkbox("conflict.ts")).toBeDisabled();
+  expect(page.getByText(warning, { exact: true }).elements()).toHaveLength(1);
 });
 
 it("confirms all selected files together and never applies a conflicting file", async () => {
@@ -180,4 +206,68 @@ it("keeps long paths, file content and confirmation within a mobile dialog", asy
   await button("应用到工作树").click();
   await expect.element(button("确认应用")).toBeVisible();
   expect(fits()).toBe(true);
+});
+
+it("reveals whitespace in a delivery locally with no additional preview or apply request", async () => {
+  const send = request();
+  send.mockResolvedValueOnce({
+    ...source,
+    files: [{ path: "freight.ts", before: "rate();\n", after: "  rate();\n", state: "available" }],
+  });
+  await using _screen = await render(fixture(send));
+  await open();
+  await button("查看全部改动").click();
+  await expect.element(button("隐藏空白差异")).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        document.querySelector("diffs-container")?.shadowRoot?.querySelector("[data-diff]")
+          ?.textContent,
+    )
+    .toMatch(/rate\(\);.*rate\(\);/su);
+  await button("隐藏空白差异").click();
+  await expect.element(button("查看全部改动")).toBeVisible();
+  expect(send).toHaveBeenCalledExactlyOnceWith({ ...subject, action: "preview" });
+});
+
+it("remembers panel widths per chat and uses the native common width when requested", async () => {
+  const viewport = [window.innerWidth, window.innerHeight] as const;
+  await page.viewport(1200, 800);
+  await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(...viewport) };
+  const original = getClientSettings();
+  const saved = {
+    "chorus:review-width": "373",
+    "chorus:room-panel-width:one": "380",
+    "t3code:preview-panel-width": "394",
+  };
+  const before = Object.keys(saved).map((key) => [key, localStorage.getItem(key)] as const);
+  try {
+    __setClientSettingsForTests({ ...original, sharedPanelWidth: false });
+    for (const [k, v] of Object.entries(saved)) localStorage.setItem(k, v);
+    const panel = (id: string) => (
+      <div className="flex w-screen">
+        <RoomPanel room={id} title="Review">
+          Preview
+        </RoomPanel>
+      </div>
+    );
+    const width = () =>
+      document
+        .querySelector<HTMLElement>('[data-preview-panel-mode="inline"]')
+        ?.style.getPropertyValue("--resizable-width");
+    await using screen = await render(panel("one"));
+    await expect.poll(width).toBe("380px");
+    await screen.rerender(panel("two"));
+    await expect.poll(width).toBe("373px");
+    __setClientSettingsForTests({ ...original, sharedPanelWidth: true });
+    await screen.rerender(panel("one"));
+    await expect.poll(width).toBe("394px");
+    expect(localStorage.getItem("chorus:room-panel-width:one")).toBe("380");
+  } finally {
+    __setClientSettingsForTests(original);
+    for (const [key, value] of before) {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    }
+  }
 });

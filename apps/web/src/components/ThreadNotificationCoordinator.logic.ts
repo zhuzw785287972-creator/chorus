@@ -1,7 +1,27 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CollaborationState } from "@t3tools/contracts/collaboration";
+import * as Atom from "effect/reactivity/Atom";
 import {
   effectiveSnoozed,
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
+
+export const roomNotificationFeed = Atom.make<
+  | ({
+      environmentId: EnvironmentId;
+    } & Pick<CollaborationState, "rooms" | "active" | "room" | "relays">)
+  | null
+>(null);
+
+export function roomActivity(
+  room: Pick<CollaborationState["rooms"][number], "pending" | "lastAlert">,
+  active: boolean,
+) {
+  if (active) return "working" as const;
+  if (room.pending) return "approval" as const;
+  if (room.lastAlert === "error") return "failed" as const;
+  return room.lastAlert === "reply" ? ("done" as const) : null;
+}
 
 export type ThreadNotificationKind = "input" | "completion";
 

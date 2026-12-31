@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  CHORUS_MOBILE_ROW_LAYOUT,
   insertSidebarRowSpacer,
   MOBILE_DEFAULT_STORED_LAYOUT,
   moveSidebarRowToken,
@@ -19,6 +20,20 @@ const LINES = ["top", "middle", "bottom", "hidden"] as const;
 const VISIBLE_LINES = ["top", "middle", "bottom"] as const;
 
 describe("stored thread row layouts", () => {
+  it("keeps an explicit two-line title across a Chorus mobile save and resets to one line", () => {
+    const defaults = CHORUS_MOBILE_ROW_LAYOUT;
+    const compact = resolveSidebarRowLayout({}, defaults);
+    expect(compact.top.find((t) => t.id === "title")?.form).toBe("truncate");
+    expect([...compact.middle, ...compact.bottom]).toEqual([]);
+    const wrap = setSidebarRowTokenForm(compact, "title", "wrap");
+    const saved = storedSidebarRowLayout(wrap, defaults);
+    expect(saved.top).toContain("title:wrap");
+    expect(resolveSidebarRowLayout(saved, defaults)).toEqual(wrap);
+    expect(
+      storedSidebarRowLayout(setSidebarRowTokenForm(wrap, "title", "truncate"), defaults),
+    ).toEqual({});
+  });
+
   it.each([
     {
       name: "unknown ids, junk, and bad forms",
@@ -52,6 +67,7 @@ function random(seed: number) {
 describe.each([
   { name: "web", defaults: undefined },
   { name: "mobile", defaults: MOBILE_DEFAULT_STORED_LAYOUT },
+  { name: "Chorus mobile", defaults: CHORUS_MOBILE_ROW_LAYOUT },
 ])("$name layout edits", ({ defaults }) => {
   it("keep every item once, the title visible, and survive a save after any edit sequence", () => {
     const next = random(42);

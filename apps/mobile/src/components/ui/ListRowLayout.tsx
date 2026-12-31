@@ -1,3 +1,4 @@
+import { isChorus } from "../../lib/mobileBranding";
 import type { ReactNode } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
 
@@ -16,6 +17,7 @@ export interface ListRowContentProps {
   /** Why the row's last action failed, in the failure color. */
   readonly problem?: string | undefined;
   readonly detail?: string;
+  readonly detailMark?: ReactNode;
   /** Rich secondary content under the description, such as scores with emphasized values. */
   readonly meta?: ReactNode;
   readonly disabled?: boolean;
@@ -31,12 +33,16 @@ export function ListRowLayout({
   description,
   problem,
   detail,
+  detailMark,
   meta,
   disabled,
   oneLine,
   accessory,
   tone = "default",
-}: ListRowContentProps & { readonly accessory?: ReactNode; readonly tone?: "default" | "danger" }) {
+}: ListRowContentProps & {
+  readonly accessory?: ReactNode;
+  readonly tone?: "default" | "danger" | "primary";
+}) {
   const { fontScale } = useWindowDimensions();
   const stackDetail = fontScale >= 1.5;
   return (
@@ -44,6 +50,8 @@ export function ListRowLayout({
       className={cn(
         "min-h-14 flex-row items-center gap-3 px-4 py-3",
         (description || problem) && "min-h-18",
+        isChorus && "gap-2.5",
+        isChorus && (description || problem ? "min-h-[62px] py-2" : "min-h-[50px] py-2"),
         disabled && "opacity-45",
       )}
     >
@@ -51,14 +59,26 @@ export function ListRowLayout({
         <View className="size-6 items-center justify-center">
           <SymbolView
             name={icon}
-            size={Platform.OS === "android" ? 24 : 22}
-            tintColorClassName={tone === "danger" ? "accent-danger-foreground" : "accent-icon"}
+            size={isChorus ? 20 : Platform.OS === "android" ? 24 : 22}
+            tintColorClassName={
+              tone === "danger"
+                ? "accent-danger-foreground"
+                : tone === "primary"
+                  ? "accent-primary-text"
+                  : "accent-icon"
+            }
             type="monochrome"
             weight="regular"
           />
         </View>
       ) : leading ? (
-        <View className="size-6 items-center justify-center">{leading}</View>
+        <View
+          className={
+            isChorus ? "min-w-6 items-center justify-center" : "size-6 items-center justify-center"
+          }
+        >
+          {leading}
+        </View>
       ) : null}
       <View className="min-w-0 flex-1 gap-1">
         <View className="flex-row items-center gap-1.5">
@@ -67,7 +87,11 @@ export function ListRowLayout({
             textRole="body"
             className={cn(
               "shrink",
-              tone === "danger" ? "text-danger-foreground" : "text-foreground",
+              tone === "danger"
+                ? "text-danger-foreground"
+                : tone === "primary"
+                  ? "text-primary-text"
+                  : "text-foreground",
             )}
           >
             {label}
@@ -98,6 +122,7 @@ export function ListRowLayout({
           </AppText>
         ) : null}
       </View>
+      {detail && !stackDetail ? detailMark : null}
       {detail && !stackDetail ? (
         <AppText
           textRole="footnote"

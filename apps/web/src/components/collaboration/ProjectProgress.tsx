@@ -1,6 +1,6 @@
 import type { CollaborationState } from "@t3tools/contracts/collaboration";
 import { useGT } from "gt-react";
-import { Activity, ArrowUpRight, Clock3, LoaderCircle } from "lucide-react";
+import { ListChecks, ArrowUpRight, Clock3, LoaderCircle } from "lucide-react";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button, InlineButton } from "../ui/button";
 import { WorkActions } from "./Activity";
@@ -61,10 +61,10 @@ export function ProgressButton({
       onClick={onClick}
       aria-label={gt`项目进度`}
     >
-      {working ? <LoaderCircle className="animate-spin" /> : <Activity />}
+      {working ? <LoaderCircle className="animate-spin" /> : <ListChecks />}
       <span className="hidden sm:inline">{gt`项目进度`}</span>
       {pending ? (
-        <span className="text-info-foreground">
+        <span className="text-xs text-muted-foreground">
           {gt`待确认`} {pending}
         </span>
       ) : (

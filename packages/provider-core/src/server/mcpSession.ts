@@ -2,6 +2,7 @@ import type { ResolvedMcpServer, ThreadToolOverrides } from "@t3tools/contracts/
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { workThreadPrefix } from "@t3tools/contracts/collaboration";
 import * as Effect from "effect/Effect";
 
 /**
@@ -97,6 +98,32 @@ export interface McpProviderSessionConfig {
    */
   readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
 }
+
+// 隔离进程只拿当前协作线程的本机入口，不能继承用户配置的其他 MCP、设备或工作区。
+export function collaborationReader(
+  session:
+    | Pick<
+        McpProviderSessionConfig,
+        "threadId" | "providerInstanceId" | "endpoint" | "authorizationHeader"
+      >
+    | undefined,
+  threadId: ThreadId,
+  provider: ProviderInstanceId,
+) {
+  if (
+    !session ||
+    session.threadId !== threadId ||
+    session.providerInstanceId !== provider ||
+    !threadId.startsWith(workThreadPrefix) ||
+    threadId.includes("-limited-")
+  )
+    return;
+  const { endpoint, authorizationHeader } = session;
+  const match = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):([1-9]\d{0,4})\/mcp$/.exec(endpoint);
+  if (!match || Number(match[1]) > 65535 || !/^Bearer \S+$/.test(authorizationHeader)) return;
+  return { endpoint, authorizationHeader, port: Number(match[1]) };
+}
+export type CollaborationReader = NonNullable<ReturnType<typeof collaborationReader>>;
 
 export function withAgentDeviceEnvironment(
   base: NodeJS.ProcessEnv,

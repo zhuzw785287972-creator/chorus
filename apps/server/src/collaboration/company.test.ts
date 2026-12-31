@@ -42,7 +42,7 @@ const setup = Effect.fn("setup")(function* (
     "",
     undefined,
     undefined,
-    brief && Effect.succeed(brief),
+    brief && Effect.succeed({ brief, textOnly: brief, queueOnly: brief }),
   );
   yield* company.command({ kind: "create", projectId: "a", room });
   return company;
@@ -137,12 +137,21 @@ it.effect("preserves markdown paragraphs in group replies and exact names in ass
       { reply: "@研发 主管 确认", invitations: [] },
       { reply: table, invitations: [] },
     ];
-    const c = yield* setup(() => Effect.succeed(steps.shift()!));
+    const receipts: (Effect.Effect<boolean> | undefined)[] = [];
+    const c = yield* setup((_prompt, _model, _project, _files, context) => {
+      receipts.push(context.published);
+      return Effect.succeed(steps.shift()!);
+    });
     const manager = (yield* snapshot(c)).profiles[0]!;
     yield* c.command({ kind: "save", profile: { ...manager, name: "研发 主管" } });
     yield* c.command({ kind: "grant", enabled: true });
     yield* c.command(request);
     const s = yield* snapshot(c);
+    assert.deepEqual(yield* Effect.forEach(receipts, (r) => r ?? Effect.undefined), [
+      false,
+      undefined,
+      true,
+    ]);
     assert.deepEqual(
       s.messages.slice(2).map((m) => m.body),
       [
@@ -220,6 +229,54 @@ it.effect("reuses profiles but isolates recipients, timelines and model selectio
     assert.deepEqual((yield* snapshot(c)).messages, a.messages);
   }).pipe(Effect.provide(db)),
 );
+it.effect("validates the work thread and scopes its model to one group follow-up", () =>
+  Effect.gen(function* () {
+    const calls: ModelSelection[] = [];
+    const company = yield* setup((_, model) => {
+      calls.push(model);
+      return Effect.succeed(calls.length === 1 ? decision : { reply: "核对完成", invitations: [] });
+    });
+    yield* company.command({ kind: "grant", enabled: true });
+    yield* company.command(request);
+    const group = yield* snapshot(company);
+    const person = group.profiles[1]!;
+    const version = group.rooms.find((r) => r.id === room)!.workspaceVersion;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO collaboration_threads(room,person,thread_id,workspace_version) VALUES(${room},${person.id},'employee',${version})`;
+    yield* sql`UPDATE collaboration_executions SET thread_id='employee' WHERE person=${person.id} AND room=${room}`;
+    const model = createModelSelection(ProviderInstanceId.make("work"), "alternate");
+    const message = {
+      ...request,
+      requestId: other,
+      workspaceVersion: version,
+      to: person.id,
+      text: "再核实一次",
+      workReply: { threadId: "employee", model },
+    };
+    assert.isTrue(yield* Effect.isFailure(company.command({ ...message, to: supervisorId })));
+    assert.isTrue(
+      yield* Effect.isFailure(company.command({ ...message, workspaceVersion: version + 1 })),
+    );
+    assert.isTrue(
+      yield* Effect.isFailure(
+        company.command({ ...message, workReply: { threadId: "unknown", model } }),
+      ),
+    );
+    yield* company.command(message);
+    yield* company.command(message);
+    const done = yield* snapshot(company);
+    assert.lengthOf(calls, 4);
+    assert.deepEqual(calls[3], model);
+    assert.equal(done.messages.at(-2)?.body, "@橙子 再核实一次");
+    assert.equal(done.messages.at(-1)?.author, person.id);
+    assert.equal(done.rooms[0]?.lastAlert, "reply");
+    assert.equal(done.executions.at(-1)?.access, "brief");
+    assert.equal(group.scopes.find((s) => s.person === person.id)?.access, "project");
+    yield* company.command({ ...request, requestId: room, to: person.id });
+    yield* snapshot(company);
+    assert.deepEqual(calls[4], calls[1]);
+  }).pipe(Effect.provide(db)),
+);
 it.effect("does not let a previous grant survive revocation while the supervisor responds", () =>
   Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
@@ -244,6 +301,7 @@ it.effect("keeps the user's message after a provider failure and releases the ro
       state.messages.map((m) => m.body),
       [request.text, "未登录"],
     );
+    assert.equal(state.rooms[0]?.lastAlert, "error");
     yield* c.command({ ...request, requestId: other });
     assert.lengthOf((yield* snapshot(c)).messages, 4);
   }).pipe(Effect.provide(db)),
@@ -733,6 +791,37 @@ it.effect(
     }).pipe(Effect.provide(db)),
 );
 
+it.effect("waits for the selected local agent before fixing the scope of a cold-start send", () =>
+  Effect.gen(function* () {
+    const initial = yield* setup(() => Effect.die("unexpected provider call"));
+    const settings = yield* snapshot(initial);
+    const lead = settings.profiles.find((p) => p.lead)!;
+    const id = lead.model!.instanceId;
+    let pending = true;
+    const company = yield* makeCompany(
+      (_prompt, _model, _project, _attachments, ctx) =>
+        Effect.succeed({ reply: ctx.limited ? "仅文字" : "项目", invitations: [] }),
+      null,
+      "",
+      undefined,
+      () =>
+        Effect.sync(() => {
+          pending = false;
+          return "project" as const;
+        }),
+      Effect.sync(() => ({
+        pending: new Set(pending ? [id] : []),
+        brief: new Set(pending ? [id] : []),
+        textOnly: new Set([id]),
+        queueOnly: new Set([id]),
+      })),
+    );
+    yield* company.command(request);
+    const state = yield* snapshot(company);
+    assert.equal(state.executions.at(-1)?.access, "project");
+    assert.include(state.messages.at(-1)?.body, "项目");
+  }).pipe(Effect.provide(db)),
+);
 it.effect("narrows direct mentions to the agent without changing the member grant", () =>
   Effect.gen(function* () {
     const daily = createModelSelection(ProviderInstanceId.make("local"), "daily");
@@ -1204,6 +1293,77 @@ it.effect(
       yield* reopened.command({ ...both, action: "restore" });
       assert.deepEqual(yield* snapshot(reopened), reset);
     }).pipe(Effect.provide(db)),
+);
+
+it.effect("syncs only draft text, handles stale clients and never invokes an agent or sends", () =>
+  Effect.gen(function* () {
+    const c = yield* setup(() => Effect.die("unexpected provider call"));
+    const pull = yield* Stream.toPull(c.drafts);
+    assert.deepEqual((yield* pull)[0], []);
+    const blank = yield* c.saveDraft({ room: "", text: "", revision: 0 });
+    assert.deepEqual((yield* pull)[0], blank);
+    const typed = yield* c.saveDraft({ ...blank, text: "  写到这里\n再续  " });
+    assert.equal(typed.revision, 2);
+    assert.deepEqual((yield* pull)[0], typed);
+    const removed = yield* c.saveDraft({ ...typed, text: null });
+    assert.deepEqual(yield* c.saveDraft({ ...typed, text: "离线旧稿" }), removed);
+    const body = yield* c.saveDraft({ room, revision: 0, text: "项目对话" });
+    const state = yield* snapshot(c);
+    assert.isEmpty(state.messages);
+    assert.lengthOf(state.rooms, 1);
+    assert.isFalse(state.rooms[0]!.empty);
+    assert.notInclude(JSON.stringify(state), body.text!);
+    const trash = { kind: "organize", rooms: [room], action: "delete" } as const;
+    assert.isTrue(yield* Effect.isFailure(c.command({ ...trash, emptyOnly: true })));
+    yield* c.command(trash);
+    assert.isTrue(yield* Effect.isFailure(c.saveDraft({ ...body, text: "旧对话" })));
+    const reload = c.drafts.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+    assert.deepEqual(yield* reload, [removed]);
+    yield* c.command({ ...trash, action: "restore" });
+    assert.deepEqual(yield* reload, [removed, body]);
+    yield* c.command(trash);
+    yield* c.command({ ...trash, action: "purge" });
+    assert.deepEqual(yield* reload, [removed]);
+    const sql = yield* SqlClient.SqlClient;
+    assert.isEmpty(yield* sql`SELECT 1 FROM collaboration_drafts WHERE room=${room}`);
+    assert.isTrue(yield* Effect.isFailure(c.saveDraft(body)));
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("purges only a fully trashed idle selection and never deletes native history", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const c = yield* setup(() => Effect.succeed({ reply: "完成", invitations: [] }));
+    yield* c.command({ kind: "create", room: other, projectId: "b" });
+    yield* c.command(request);
+    const before = yield* snapshot(c);
+    assert.isNotEmpty(before.messages);
+    const trash = { kind: "organize", action: "delete", rooms: [room] } as const;
+    const purge = { ...trash, action: "purge", rooms: [other, room] } as const;
+    yield* c.command(trash);
+    assert.isTrue(yield* Effect.isFailure(c.command(purge)));
+    yield* c.command({ ...trash, action: "restore" });
+    assert.deepEqual((yield* snapshot(c)).messages, before.messages);
+    yield* c.command({ ...trash, rooms: [other, room] });
+    yield* sql`INSERT INTO collaboration_threads(room,person,thread_id) VALUES(${room},${supervisorId},'saved-native')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_threads(thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+      VALUES('saved-native','a','work','codex','approval-required','default','now','now','{}')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_runs(run_id,thread_id,ordinal,provider,status,requested_at,payload_json,provider_instance_id)
+      VALUES('busy','saved-native',1,'codex','running','now','{}','codex')`;
+    assert.isTrue(yield* Effect.isFailure(c.command(purge)));
+    assert.lengthOf((yield* snapshot(c)).rooms, 2);
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status='completed' WHERE run_id='busy'`;
+    yield* c.command(purge);
+    assert.isEmpty((yield* snapshot(c)).rooms);
+    assert.isEmpty(yield* sql`SELECT seq FROM collaboration_messages`);
+    assert.isEmpty(yield* sql`SELECT id FROM collaboration_executions`);
+    assert.isEmpty(yield* sql`PRAGMA foreign_key_check`);
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id='saved-native'`,
+      1,
+    );
+    assert.isTrue(yield* Effect.isFailure(c.command({ ...trash, action: "restore" })));
+  }).pipe(Effect.provide(db)),
 );
 
 it.effect(

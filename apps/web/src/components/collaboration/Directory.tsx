@@ -1,3 +1,4 @@
+import { defaultFace } from "@t3tools/client-runtime/collaboration-chat";
 import { OrcaImport } from "./OrcaImport";
 import type { OrcaDirectory } from "@t3tools/contracts/ipc";
 import { useAtomValue } from "@effect/atom-react";
@@ -14,26 +15,7 @@ import {
   type CollaborationCommand,
   type CollaborationState,
 } from "@t3tools/contracts/collaboration";
-import {
-  Bot,
-  Camera,
-  Braces,
-  Bug,
-  Check,
-  CircleUserRound,
-  ClipboardCheck,
-  FileSearch,
-  Tag,
-  LayoutPanelTop,
-  Pencil,
-  PenTool,
-  Plus,
-  ScanEye,
-  Search,
-  Users,
-  Workflow,
-  X,
-} from "lucide-react";
+import { Camera, Check, CircleUserRound, Tag, Pencil, Plus, Search, X } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import {
   Autocomplete,
@@ -50,31 +32,17 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { MAX_COMPRESSIBLE_SOURCE_BYTES } from "../../lib/imageCompression";
 import { randomUUID } from "../../lib/utils";
 
-const faces = [
-  CircleUserRound,
-  Bot,
-  PenTool,
-  Workflow,
-  LayoutPanelTop,
-  Braces,
-  ScanEye,
-  FileSearch,
-  ClipboardCheck,
-  Bug,
-];
-function defaultFace(p: Profile) {
-  if (p.avatar) return p.avatar;
-  if (p.lead) return 1;
-  const role = p.name + p.role;
-  if (/测试|质量|验收/.test(role)) return 8;
-  if (/评审|审核/.test(role)) return 6;
-  if (/前端/.test(role)) return 4;
-  if (/后端|java/i.test(role)) return 5;
-  if (/调查|bug/i.test(role)) return 9;
-  if (/接口|设计师\s*2/.test(role)) return 3;
-  if (/设计|方案/.test(role)) return 2;
-  return 7;
-}
+import chorusIcon from "../../../../../assets/chorus/icon.png";
+import penguin from "./avatars/penguin.svg";
+import crab from "./avatars/crab.svg";
+import cat from "./avatars/cat.svg";
+import fox from "./avatars/fox.svg";
+import owl from "./avatars/owl.svg";
+import bear from "./avatars/bear.svg";
+import rabbit from "./avatars/rabbit.svg";
+import raccoon from "./avatars/raccoon.svg";
+
+const faces = [chorusIcon, penguin, crab, cat, fox, owl, bear, rabbit, raccoon];
 export function Avatar({
   person,
   size = 30,
@@ -87,22 +55,20 @@ export function Avatar({
   face?: number | undefined;
 }) {
   const index = face ?? (person ? defaultFace(person) : 0);
-  const Icon = faces[index] ?? Bot;
+  const src = person?.avatarImage ?? (index ? (faces[index - 1] ?? bear) : null);
   const avatar = (
-    <span
-      aria-hidden="true"
-      className={index ? s.av + " " + s["av" + index] : s.av}
-      style={{ width: size, height: size }}
-    >
-      {person?.avatarImage ? (
+    <span aria-hidden="true" className={s.av} style={{ width: size, height: size }}>
+      {src ? (
         <img
-          src={person.avatarImage}
+          src={src}
           alt=""
           draggable={false}
-          className="size-full rounded-[inherit] object-cover"
+          className={
+            src === chorusIcon ? "size-full scale-120 object-cover" : "size-full object-cover"
+          }
         />
       ) : (
-        <Icon size={Math.round(size * 0.59)} strokeWidth={1.7} />
+        <CircleUserRound size={Math.round(size * 0.8)} strokeWidth={1.7} />
       )}
     </span>
   );
@@ -140,14 +106,14 @@ export function Modal({
   children,
   foot,
   close,
-  wide = false,
+  size = "default",
   error,
 }: {
   title: string;
   children: ReactNode;
   foot?: ReactNode;
   close: () => void;
-  wide?: boolean;
+  size?: "default" | "wide" | "report";
   error?: string;
 }) {
   const gt = useGT();
@@ -161,10 +127,16 @@ export function Modal({
       <DialogPopup
         showCloseButton={false}
         bottomStickOnMobile={false}
-        className={wide ? "max-w-[910px] overflow-hidden" : "max-w-[530px] overflow-hidden"}
+        className={
+          size === "report"
+            ? "max-w-[min(44rem,calc(28vw+16rem))] overflow-hidden"
+            : size === "wide"
+              ? "max-w-[962px] overflow-hidden"
+              : "max-w-[530px] overflow-hidden"
+        }
       >
         <div className={s.collaborationWorkspace + " " + s.dialogBody}>
-          <div className={s.surface + (wide ? " " + s.directory : "")}>
+          <div className={s.surface + (size === "wide" ? " " + s.directory : "")}>
             <div className={s.head + " " + s.spread}>
               <DialogTitle>{title}</DialogTitle>
               <Button variant="ghost-muted" size="icon-sm" aria-label={gt`关闭`} onClick={close}>
@@ -267,6 +239,8 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
   const [view, setView] = useState(initial);
   const [filter, setFilter] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [showTags, setShowTags] = useState(false);
+  const [discard, setDiscard] = useState<(() => void) | null>(null);
   const [dept, setDept] = useState("");
   const [previous, setPrevious] = useState<string | null>(null);
   const [person, setPerson] = useState<Profile | null>(
@@ -290,7 +264,12 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     setPerson(p);
     change(p);
   };
-  const back = () => (initial === "directory" ? change("directory") : close());
+  const directory = initial === "directory";
+  const back = () => {
+    if (!directory) return close();
+    setPerson(null);
+    change("directory");
+  };
   const apply = async (action: CollaborationCommand, onDone: () => void) => {
     if (busy) return;
     setBusy(true);
@@ -503,7 +482,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       </Modal>
     );
   }
-  if (view === "directory" && source && preview) {
+  if (directory && source && preview) {
     const leave = () => {
       if (!busy) {
         clear();
@@ -511,7 +490,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       }
     };
     return (
-      <Modal key="import" title={gt`从 Orca 导入 · 预览`} close={leave} wide error={error}>
+      <Modal key="import" title={gt`从 Orca 导入 · 预览`} close={leave} size="wide" error={error}>
         <OrcaImport
           source={source}
           data={data}
@@ -525,188 +504,6 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
             })
           }
         />
-      </Modal>
-    );
-  }
-  if (view === "directory") {
-    const roleName = (p: Profile) =>
-      p.lead && p.role !== "助理" ? gt`助理 · ${{ role: p.role }}` : p.role;
-    const match = (p: Profile) =>
-      filter === null || (filter ? tagsOf(p).includes(filter) : !tagsOf(p).length);
-    const rows = data.profiles.filter(
-      (p) =>
-        match(p) &&
-        [p.name, roleName(p)].some((v) => v.toLowerCase().includes(query.trim().toLowerCase())),
-    );
-    const group = (name: string | null, label: string, count: number) => {
-      const Icon = name === null ? Bot : name ? Tag : Users;
-      return (
-        <button
-          key={name === null ? "all-people" : "tag-" + name}
-          className={s.plain + " " + s.deptItem + (filter === name ? " " + s.chosen : "")}
-          aria-pressed={filter === name}
-          onClick={() => {
-            setFilter(name);
-            setQuery("");
-          }}
-        >
-          <Icon size={16} />
-          <span className={s.fill + " " + s.cut}>{label}</span>
-          <small>{count}</small>
-        </button>
-      );
-    };
-    const editDept = (name: string | null) => {
-      setPrevious(name);
-      setDept(name ?? "");
-      change("department");
-    };
-    return (
-      <Modal
-        key="directory"
-        title={gt`Agent 管理`}
-        wide
-        close={close}
-        foot={
-          <>
-            <span className={s.sm + " " + s.fill}>
-              <Users size={16} />
-              {gt`共 ${{ count: data.profiles.length }} 个 Agent · 标签仅用于分类，不限制助理调配。`}
-            </span>
-            {preview && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={async () => {
-                  clear();
-                  setBusy(true);
-                  try {
-                    setSource(await preview());
-                  } catch {
-                    setSource({
-                      profiles: [],
-                      error: gt`无法读取本机 Orca 的 Agent 档案。原有配置没有变化。`,
-                    });
-                  }
-                  setBusy(false);
-                }}
-              >{gt`从 Orca 导入`}</Button>
-            )}
-          </>
-        }
-      >
-        <div className={s.directoryBody}>
-          <div className={s.deptPane}>
-            <div className={s.spread}>
-              <strong>{gt`标签`}</strong>
-              <InlineButton data-link="" onClick={() => editDept(null)}>
-                <Plus size={15} />
-                {gt`新增标签`}
-              </InlineButton>
-            </div>
-            <div className={s.deptList}>
-              {group(null, gt`全部 Agent`, data.profiles.length)}
-              {data.departments.map((d) =>
-                group(d, d, data.profiles.filter((p) => tagsOf(p).includes(d)).length),
-              )}
-              {group("", gt`未打标签`, data.profiles.filter((p) => !tagsOf(p).length).length)}
-            </div>
-          </div>
-          <section className={s.staffPane}>
-            <div className={s.spread}>
-              <div className={s.row + " " + s.fill}>
-                <strong className={s.cut}>
-                  {filter === null ? gt`全部 Agent` : filter || gt`未打标签`}
-                </strong>
-                {filter && (
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-sm"
-                    aria-label={gt`编辑标签`}
-                    onClick={() => editDept(filter)}
-                  >
-                    <Pencil />
-                  </Button>
-                )}
-              </div>
-              <Button
-                size="sm"
-                onClick={() =>
-                  edit({
-                    id: randomUUID(),
-                    name: "",
-                    role: "",
-                    tags: filter ? [filter] : [],
-                    avatar: 2,
-                    model: null,
-                    soul: "",
-                  })
-                }
-              >
-                <Plus />
-                {gt`新增 Agent`}
-              </Button>
-            </div>
-            <div className={s.query}>
-              <Search size={16} />
-              <Input
-                nativeInput
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={gt`搜索 Agent 或岗位`}
-              />
-            </div>
-            <div className={s.staffGrid + " " + s.headings}>
-              <span>{gt`名称 / 岗位`}</span>
-              <span>{gt`标签`}</span>
-              <span>{gt`Agent / 模型`}</span>
-            </div>
-            <div className={s.staffRows}>
-              {rows.map((p) => (
-                <button
-                  key={p.id}
-                  aria-label={gt`编辑 ${{ name: p.name }}`}
-                  className={s.plain + " " + s.staffGrid + " " + s.staffItem}
-                  onClick={() => edit(p)}
-                >
-                  <span className={s.row}>
-                    <Avatar person={p} />
-                    <span className={s.fill}>
-                      <strong className={s.cut}>{p.name}</strong>
-                      {p.name !== roleName(p) && <small className={s.cut}>{roleName(p)}</small>}
-                    </span>
-                  </span>
-                  <span className="flex min-w-0 flex-wrap gap-1">
-                    {tagsOf(p).length ? (
-                      tagsOf(p).map((tag) => (
-                        <span
-                          key={tag}
-                          className="max-w-full rounded-md bg-muted px-1.5 py-0.5 text-xs wrap-anywhere"
-                        >
-                          {tag}
-                        </span>
-                      ))
-                    ) : (
-                      <small>{gt`未打标签`}</small>
-                    )}
-                  </span>
-                  <span className={s.cut}>
-                    {agentName(p.model ?? manager.model!)}
-                    <small className={s.cut}>{p.model ? modelName(p.model) : gt`跟随助理`}</small>
-                  </span>
-                  <Pencil size={15} />
-                </button>
-              ))}
-              {!rows.length && (
-                <div className={s.staffEmpty + " " + s.sm}>
-                  {query ? gt`没有匹配的 Agent` : gt`暂无 Agent，可新增或修改现有 Agent 的标签。`}
-                </div>
-              )}
-            </div>
-          </section>
-        </div>
       </Modal>
     );
   }
@@ -767,8 +564,10 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       </Modal>
     );
   }
-  if (!person) return null;
-  const p = person,
+  const p =
+      person ??
+      (typeof view === "object" ? data.profiles.find((a) => a.id === view.id) : null) ??
+      manager,
     lead = !!p.lead,
     existing = data.profiles.some((a) => a.id === p.id);
   const uploadAvatar = async (file: File) => {
@@ -784,7 +583,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     setBusy(true);
     try {
       const avatarImage = await readAvatar(file);
-      setPerson((current) => (current?.id === p.id ? { ...current, avatarImage } : current));
+      setPerson({ ...p, avatarImage });
     } catch {
       setAvatarError(gt`无法读取这张图片，请换一张重试。`);
     }
@@ -797,7 +596,11 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
   if (view === "history") {
     const versions = data.rules.filter((r) => r.person === p.id);
     return (
-      <Modal title={gt`SOUL 版本记录`} close={() => change(p)} error={error}>
+      <Modal
+        title={gt`SOUL 版本记录`}
+        close={() => change(data.profiles.find((item) => item.id === p.id) ?? p)}
+        error={error}
+      >
         <p
           className={s.sm}
         >{gt`每行是一段。你保存的改动自动保护，助理只能调整未保护的段落。回退会新增一个版本，历史记录保留。`}</p>
@@ -865,54 +668,97 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
         {gt`确定从 Agent 列表和所有会话中移除「${{ name: p.name }}」？历史发言会保留。`}
       </Modal>
     );
-  return (
-    <Modal
-      key={p.id}
-      title={lead ? gt`助理设置` : existing ? gt`编辑 Agent` : gt`新增 Agent`}
-      close={close}
-      error={error}
-      foot={
-        <>
-          {existing && p.id !== supervisorId && initial === "directory" && (
+  if (discard)
+    return (
+      <Modal
+        title={gt`放弃未保存的修改？`}
+        close={() => setDiscard(null)}
+        foot={
+          <>
             <Button
-              data-left=""
-              variant="destructive-outline"
+              variant="outline"
               size="sm"
-              onClick={() => change("deletePerson")}
-            >{gt`删除 Agent`}</Button>
-          )}
-          {cancel}
-          <Button
-            size="sm"
-            disabled={busy || !p.name.trim() || !p.role.trim() || !p.soul.trim()}
-            onClick={() =>
-              void apply(
-                {
-                  kind: "save",
-                  profile: { ...p, name: p.name.trim(), role: p.role.trim(), soul: p.soul.trim() },
-                },
-                () => {
-                  if (filter !== null && !tagsOf(p).includes(filter)) setFilter(tagsOf(p)[0] ?? "");
-                  setQuery("");
-                  back();
-                },
-              )
-            }
-          >
-            {existing ? gt`保存设置` : gt`添加 Agent`}
-          </Button>
-        </>
-      }
-    >
+              onClick={() => setDiscard(null)}
+            >{gt`继续编辑`}</Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                setDiscard(null);
+                discard();
+              }}
+            >{gt`放弃修改`}</Button>
+          </>
+        }
+      >{gt`当前 Agent 的修改还没有保存。`}</Modal>
+    );
+  const leave = (next: () => void) => {
+    if (busy) return;
+    if (person && (typeof view !== "object" || person !== view || !existing))
+      setDiscard(() => next);
+    else next();
+  };
+  const foot = (
+    <>
+      {existing && p.id !== supervisorId && initial === "directory" && (
+        <Button
+          data-left=""
+          variant="destructive-outline"
+          size="sm"
+          onClick={() => {
+            setPerson(p);
+            change("deletePerson");
+          }}
+        >{gt`删除 Agent`}</Button>
+      )}
+      {directory && existing ? (
+        <Button variant="outline" size="sm" onClick={() => leave(close)}>{gt`取消`}</Button>
+      ) : (
+        cancel
+      )}
+      <Button
+        size="sm"
+        disabled={busy || !p.name.trim() || !p.role.trim() || !p.soul.trim()}
+        onClick={() =>
+          void apply(
+            {
+              kind: "save",
+              profile: { ...p, name: p.name.trim(), role: p.role.trim(), soul: p.soul.trim() },
+            },
+            () => {
+              if (filter !== null && !tagsOf(p).includes(filter)) setFilter(tagsOf(p)[0] ?? "");
+              setQuery("");
+              if (directory) {
+                setPerson(null);
+                change(p);
+              } else close();
+            },
+          )
+        }
+      >
+        {existing ? gt`保存设置` : gt`添加 Agent`}
+      </Button>
+    </>
+  );
+  const fields = (
+    <>
       <div className={s.formField}>
         <div className="mb-3 flex items-center gap-3">
-          <Avatar person={p} size={52} />
+          <Avatar person={p} size={54} />
+          {directory && (
+            <div className="min-w-0 flex-1">
+              <h2 className={s.cut}>{p.name || gt`新增 Agent`}</h2>
+              <small className={s.cut}>
+                {p.role && p.name !== p.role ? p.role : agentName(p.model ?? manager.model!)}
+              </small>
+            </div>
+          )}
           <div className="min-w-0">
             <input
               ref={avatarInput}
               type="file"
               hidden
-              aria-label={gt`选择头像图片`}
+              aria-label={gt`选择头像图片（JPG、PNG 或 WebP）`}
               accept="image/jpeg,image/png,image/webp"
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
@@ -938,7 +784,9 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                 >{gt`恢复默认`}</InlineButton>
               )}
             </div>
-            <div className="mt-1 text-xs text-muted-foreground">{gt`JPG、PNG 或 WebP，自动居中裁剪为方形`}</div>
+            {!directory && (
+              <div className="mt-1 text-xs text-muted-foreground">{gt`JPG、PNG 或 WebP，自动居中裁剪为方形`}</div>
+            )}
           </div>
         </div>
         {avatarError && (
@@ -946,10 +794,11 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
             {avatarError}
           </div>
         )}
+        {directory && <div className={s.field}>{gt`头像`}</div>}
         <div className={s.faces}>
-          {faces.slice(1).map((Icon, i) => (
+          {faces.map((src, i) => (
             <button
-              key={Icon.displayName}
+              key={src}
               className={
                 s.plain +
                 " " +
@@ -961,7 +810,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
               disabled={busy}
               onClick={() => chooseFace(i + 1)}
             >
-              <Avatar face={i + 1} />
+              <Avatar face={i + 1} size={36} />
             </button>
           ))}
         </div>
@@ -1013,50 +862,58 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
           </Select>
         </div>
       )}
-      <div className={s.formField}>
-        <div className={s.spread}>
-          <span className={s.field}>{lead ? gt`Agent / 模型` : gt`日常对话 · Agent / 模型`}</span>
-          {!lead &&
-            (p.model ? (
-              <InlineButton
-                data-link=""
-                onClick={() => setPerson({ ...p, model: null })}
-              >{gt`跟随助理默认设置`}</InlineButton>
-            ) : (
-              <small className={s.sm}>{gt`跟随助理`}</small>
-            ))}
-        </div>
-        <AgentModel
-          value={p.model}
-          inherit={current?.model ?? manager.model!}
-          onChange={(model) => setPerson({ ...p, model })}
-        />
-      </div>
-      {!lead && (
+      <div className={s.modelFields}>
         <div className={s.formField}>
           <div className={s.spread}>
-            <span className={s.field}>{gt`工作会话 · Agent / 模型`}</span>
-            {p.workModel ? (
-              <InlineButton
-                data-link=""
-                onClick={() => setPerson({ ...p, workModel: null })}
-              >{gt`恢复跟随助理`}</InlineButton>
-            ) : (
-              <span className={s.sm}>{gt`跟随当前会话的助理`}</span>
-            )}
+            <span className={s.field}>{lead ? gt`Agent / 模型` : gt`日常对话 · Agent / 模型`}</span>
+            {!lead &&
+              (p.model ? (
+                <InlineButton
+                  data-link=""
+                  onClick={() => setPerson({ ...p, model: null })}
+                >{gt`跟随助理默认设置`}</InlineButton>
+              ) : (
+                <small className={s.sm}>{gt`跟随助理`}</small>
+              ))}
           </div>
           <AgentModel
-            value={p.workModel ?? null}
+            value={p.model}
             inherit={current?.model ?? manager.model!}
-            onChange={(workModel) => setPerson({ ...p, workModel })}
+            onChange={(model) => setPerson({ ...p, model })}
           />
         </div>
-      )}
+        {!lead && (
+          <div className={s.formField}>
+            <div className={s.spread}>
+              <span className={s.field}>{gt`工作会话 · Agent / 模型`}</span>
+              {p.workModel ? (
+                <InlineButton
+                  data-link=""
+                  onClick={() => setPerson({ ...p, workModel: null })}
+                >{gt`恢复跟随助理`}</InlineButton>
+              ) : (
+                <span className={s.sm}>{gt`跟随当前会话的助理`}</span>
+              )}
+            </div>
+            <AgentModel
+              value={p.workModel ?? null}
+              inherit={current?.model ?? manager.model!}
+              onChange={(workModel) => setPerson({ ...p, workModel })}
+            />
+          </div>
+        )}
+      </div>
       <div className={s.formField}>
         <div className={s.spread}>
           <label className={s.field} htmlFor="soul">{gt`SOUL · 岗位规则`}</label>
           {existing && (
-            <InlineButton data-link="" onClick={() => change("history")}>
+            <InlineButton
+              data-link=""
+              onClick={() => {
+                setPerson(p);
+                change("history");
+              }}
+            >
               {gt`版本记录`} · v{p.ruleVersion}
             </InlineButton>
           )}
@@ -1074,6 +931,179 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
         {lead
           ? gt`修改岗位不会改变助理身份和调度授权。对话里可单独切换模型。`
           : gt`你改过的段落自动保护。直接 @ Agent 使用日常模型，助理指派时使用工作模型。修改只影响新工作，已打开的会话保留。`}
+      </div>
+    </>
+  );
+  if (!directory)
+    return (
+      <Modal
+        key={p.id}
+        title={lead ? gt`助理设置` : existing ? gt`编辑 Agent` : gt`新增 Agent`}
+        close={() => leave(close)}
+        error={error}
+        foot={foot}
+      >
+        {fields}
+      </Modal>
+    );
+  const roleName = (p: Profile) =>
+    p.lead && p.role !== "助理" ? gt`助理 · ${{ role: p.role }}` : p.role;
+  const match = (p: Profile) =>
+    filter === null || (filter ? tagsOf(p).includes(filter) : !tagsOf(p).length);
+  const rows = data.profiles.filter(
+    (p) =>
+      match(p) &&
+      [p.name, roleName(p)].some((v) => v.toLowerCase().includes(query.trim().toLowerCase())),
+  );
+  const editDept = (name: string | null) => {
+    setPrevious(name);
+    setDept(name ?? "");
+    change("department");
+  };
+
+  const group = (tag: string | null, label: string, count: number) => (
+    <button
+      type="button"
+      key={tag === null ? "all" : "tag-" + tag}
+      className={s.plain + " " + s.deptItem + (filter === tag ? " " + s.chosen : "")}
+      aria-pressed={filter === tag}
+      onClick={() => {
+        setFilter(tag);
+        setQuery("");
+      }}
+    >
+      <span className={s.fill + " " + s.cut}>{label}</span>
+      <small>{count}</small>
+    </button>
+  );
+  return (
+    <Modal title={gt`Agent 管理`} size="wide" close={() => leave(close)} error={error} foot={foot}>
+      <div className={s.directoryBody}>
+        <div className={s.deptPane}>
+          <div className={s.query}>
+            <Search size={16} />
+            <Input
+              nativeInput
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={gt`搜索 Agent 或岗位`}
+            />
+          </div>
+
+          <div className={s.spread}>
+            <Button
+              variant="ghost-muted"
+              size="sm"
+              aria-label={gt`筛选与管理标签`}
+              aria-expanded={showTags}
+              onClick={() => setShowTags(!showTags)}
+            >
+              <Tag />
+              <span className="max-w-20 truncate">
+                {filter === null ? gt`标签` : filter || gt`未打标签`}
+              </span>
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                leave(() =>
+                  edit({
+                    id: randomUUID(),
+                    name: "",
+                    role: "",
+                    tags: filter ? [filter] : [],
+                    avatar: null,
+                    model: null,
+                    soul: "",
+                  }),
+                )
+              }
+            >
+              <Plus />
+              {gt`新增 Agent`}
+            </Button>
+          </div>
+          {showTags && (
+            <div className={s.deptList}>
+              {group(null, gt`全部 Agent`, data.profiles.length)}
+              {data.departments.map((d) =>
+                group(d, d, data.profiles.filter((item) => tagsOf(item).includes(d)).length),
+              )}
+              {group("", gt`未打标签`, data.profiles.filter((item) => !tagsOf(item).length).length)}
+              <div className={s.spread}>
+                <InlineButton data-link="" onClick={() => leave(() => editDept(null))}>
+                  <Plus size={14} />
+                  {gt`新增标签`}
+                </InlineButton>
+                {filter && (
+                  <InlineButton data-link="" onClick={() => leave(() => editDept(filter))}>
+                    <Pencil size={14} />
+                    {gt`编辑标签`}
+                  </InlineButton>
+                )}
+              </div>
+            </div>
+          )}
+          <div className={s.staffRows}>
+            {rows.map((item) => (
+              <button
+                key={item.id}
+                aria-label={gt`编辑 ${{ name: item.name }}`}
+                className={s.plain + " " + s.staffItem + (item.id === p.id ? " " + s.chosen : "")}
+                aria-pressed={item.id === p.id}
+                onClick={() => {
+                  if (item.id !== p.id) leave(() => edit(item));
+                }}
+              >
+                <Avatar person={item} size={32} />
+                <span className={s.fill}>
+                  <strong className={s.cut}>{item.name}</strong>
+                  <small className={s.cut}>
+                    {agentName(item.model ?? manager.model!)}
+                    {item.name !== roleName(item) && (
+                      <>
+                        {" "}
+                        · <span>{roleName(item)}</span>
+                      </>
+                    )}
+                  </small>
+                </span>
+              </button>
+            ))}
+            {!rows.length && (
+              <div className={s.sm + " px-2 py-4"}>
+                {query ? gt`没有匹配的 Agent` : gt`暂无 Agent`}
+              </div>
+            )}
+          </div>
+          {preview && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                leave(async () => {
+                  clear();
+                  setBusy(true);
+                  try {
+                    setSource(await preview());
+                  } catch {
+                    setSource({
+                      profiles: [],
+                      error: gt`无法读取本机 Orca 的 Agent 档案。原有配置没有变化。`,
+                    });
+                  }
+                  setBusy(false);
+                })
+              }
+            >{gt`从 Orca 导入`}</Button>
+          )}
+        </div>
+        <section key={p.id} className={s.staffPane}>
+          {fields}
+        </section>
       </div>
     </Modal>
   );
