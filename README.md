@@ -7,6 +7,18 @@
 <p align="center"><strong>你和助理对话，多个 Agent 分工协作。</strong></p>
 
 <p align="center">
+  <a href="https://github.com/zhuzw785287972-creator/chorus/releases/download/v0.1.43/Chorus-0.1.43-arm64.zip"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon-315EEB?style=flat&amp;logo=apple&amp;logoColor=white" alt="下载 macOS 版（Apple 芯片，ZIP）" /></a>
+  <a href="https://github.com/zhuzw785287972-creator/chorus/releases/download/v0.1.43/Chorus-0.1.43-arm64.apk"><img src="https://img.shields.io/badge/Android-ARM64-087F5B?style=flat&amp;logo=android&amp;logoColor=white" alt="下载 Android 版（ARM64，APK）" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/zhuzw785287972-creator/chorus/releases/tag/v0.1.43">v0.1.43 预发布与安装说明</a> ·
+  <a href="https://github.com/zhuzw785287972-creator/chorus/releases/download/v0.1.43/SHA256SUMS" title="下载校验值">SHA-256</a>
+  <br />
+  <sub>Mac 版使用本地签名，未经 Apple 公证，首次打开可能受阻。Android 版需连接运行 Chorus 的 Mac。</sub>
+</p>
+
+<p align="center">
   <a href="./docs/user/chorus.md">使用指南</a> ·
   <a href="./docs/operations/chorus-macos.md">macOS</a> ·
   <a href="./docs/operations/chorus-android.md">Android</a> ·
