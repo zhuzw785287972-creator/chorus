@@ -58,6 +58,8 @@ git -C "$wt" merge --no-ff --no-commit "$target"
 | [桌面打包](../../scripts/collaboration-mac)、[品牌处理](../../scripts/lib/chorus-ui.ts) 和 [项目图标](../../t3.json) | 对照 Node、Electron、依赖清单和产物路径。保留 Chorus 名称、数据目录和第三方授权标识。                                                                                  |
 | `package.json`、`pnpm-workspace.yaml`、`pnpm-lock.yaml` 和 `patches/`                                                | 先处理依赖与补丁冲突，再用合并后的工具版本检查锁文件。检查补丁的应用结果，避免格式化破坏补丁上下文。                                                                   |
 
+合并时保留 Chorus 对 `.repos/` 的删除，检查 `git -C "$wt" ls-files -- .repos` 的输出是否为空。上游新增的参考源码仍可能被 Git 纳入合并。需要查阅 Effect 或 Alchemy 时，按 `pnpm-workspace.yaml` 的版本查看上游源码即可，无需恢复 `sync:repos`。
+
 同步前检查上游新增或恢复的 `.github/workflows/`、复合 Action、协作模板和安全反馈地址。保留 Chorus 的反馈入口、只读检查及分支保护。上游发版、签名、中继部署、预览和贡献者管理流程由上游维护，合并时逐项核对，避免重新启用。用 `git -C "$wt" diff --cached --name-status -- .github CONTRIBUTING.md SECURITY.md` 查看这部分变动。
 
 有冲突或新出现的意外文件时先查明来源。提交前从磁盘重读合并结果，核对未暂存和已暂存两份差异。`--check` 若提示补丁上下文空格，逐项与上游原文件比对。
