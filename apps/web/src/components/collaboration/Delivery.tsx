@@ -44,10 +44,14 @@ export function Delivery({
       ? atomCommandFailureMessage(result, await getMessages())
       : result.value;
   };
-  const unavailable = !connected ? gt`请连接后再查看交付。` : !read ? gt`需要文件读取权限。` : null;
+  const unavailable = !connected
+    ? gt`Connect to view the delivery.`
+    : !read
+      ? gt`File read access is required.`
+      : null;
   if (unavailable)
     return (
-      <ReviewPanel room={room} title={gt`交付差异`} compact={compact} close={close}>
+      <ReviewPanel room={room} title={gt`Delivery diff`} compact={compact} close={close}>
         <p className="p-5 text-muted-foreground">{unavailable}</p>
       </ReviewPanel>
     );
@@ -79,7 +83,7 @@ export function Delivery({
 
 export function DeliveryControl({
   plan,
-  room = plan.room,
+  room,
   request,
   canWrite,
   inactive,
@@ -109,7 +113,11 @@ export function DeliveryControl({
   const changeLabel = (file: DeliveryPreview["files"][number], undo = false) => {
     const before = undo ? file.after : file.before;
     const after = undo ? file.before : file.after;
-    return before === null ? gt`新增` : after === null ? gt`删除` : gt`修改`;
+    return before === null
+      ? gt({ context: "File change type" })`Added`
+      : after === null
+        ? gt({ context: "File change type" })`Deleted`
+        : gt({ context: "File change type" })`Modified`;
   };
   const writable = canWrite && !busy && !loading;
   const ready =
@@ -135,14 +143,15 @@ export function DeliveryControl({
     } else {
       setPreview(response);
       const count = paths.length;
-      if (action === "apply") setNotice(gt`已应用 ${{ count }} 个文件到会话工作树。`);
-      if (action === "rollback") setNotice(gt`已撤销 ${{ count }} 个文件的变更。`);
+      if (action === "apply")
+        setNotice(gt`Applied changes to the chat worktree. Files updated: ${{ count }}.`);
+      if (action === "rollback") setNotice(gt`Reverted changes. Files updated: ${{ count }}.`);
     }
     setConfirm(false);
     setPaths([]);
     setLoading(null);
   };
-  const failed = gt`无法核实操作结果，请刷新差异后再试。`;
+  const failed = gt`Couldn’t verify the result. Refresh the diff and try again.`;
   const submit = async (action: Action) => {
     if (loading || (action !== "preview" && (!ready || !confirm || !preview))) return;
     if (action === "preview") setPreview(null);
@@ -167,12 +176,18 @@ export function DeliveryControl({
   }, []);
   return (
     <ReviewPanel
-      room={room}
+      room={room ?? plan.room}
       compact={compact || confirm}
       close={() => {
         if (!loading || loading === "preview") close();
       }}
-      title={confirm ? (rollback ? gt`撤销已选变更` : gt`应用到工作树`) : gt`交付差异`}
+      title={
+        confirm
+          ? rollback
+            ? gt`Revert selected changes`
+            : gt`Apply to worktree`
+          : gt`Delivery diff`
+      }
       foot={
         confirm ? (
           <>
@@ -181,7 +196,7 @@ export function DeliveryControl({
               size="lg"
               disabled={!!loading}
               onClick={() => setConfirm(false)}
-            >{gt`返回检查`}</Button>
+            >{gt`Back to review`}</Button>
             <Button
               variant={rollback ? "destructive" : "default"}
               size="lg"
@@ -189,7 +204,7 @@ export function DeliveryControl({
               disabled={!ready}
               onClick={() => void submit(rollback ? "rollback" : "apply")}
             >
-              {rollback ? gt`确认撤销` : gt`确认应用`}
+              {rollback ? gt`Confirm revert` : gt`Confirm and apply`}
             </Button>
           </>
         ) : (
@@ -202,21 +217,21 @@ export function DeliveryControl({
               onClick={() => void submit("preview")}
             >
               <RefreshCw />
-              {gt`刷新差异`}
+              {gt`Refresh diff`}
             </Button>
             {preview && (
               <>
                 <span
                   className="self-center text-xs text-muted-foreground"
                   aria-live="polite"
-                >{gt`已选 ${{ count: paths.length }} 个文件`}</span>
+                >{gt`Files selected: ${{ count: paths.length }}`}</span>
                 <Button
                   size="lg"
                   className="flex-1"
                   disabled={!ready}
                   onClick={() => setConfirm(true)}
                 >
-                  {rollback ? gt`撤销已选变更` : gt`应用到工作树`}
+                  {rollback ? gt`Revert selected changes` : gt`Apply to worktree`}
                 </Button>
               </>
             )}
@@ -232,10 +247,10 @@ export function DeliveryControl({
         {loading && (
           <span role="status">
             {loading === "preview"
-              ? gt`正在读取交付…`
+              ? gt`Loading delivery…`
               : loading === "apply"
-                ? gt`正在写入工作树…`
-                : gt`正在撤销变更…`}
+                ? gt`Writing to worktree…`
+                : gt`Reverting changes…`}
           </span>
         )}
         {failure && (
@@ -253,7 +268,8 @@ export function DeliveryControl({
             <div className="-mt-2 grid min-w-0 gap-2 text-xs text-muted-foreground select-text">
               <span className="flex items-center gap-2">
                 <GitBranch className="size-3.5 shrink-0" />
-                {gt`会话工作树`} · {preview.branch ?? gt`分离的 HEAD`}
+                {gt`Chat worktree`} ·{" "}
+                {preview.branch ?? gt({ context: "Worktree branch state" })`Detached HEAD`}
               </span>
               <span className="flex min-w-0 items-start gap-2">
                 <Folder className="mt-0.5 size-3.5 shrink-0" />
@@ -271,8 +287,8 @@ export function DeliveryControl({
               <>
                 <span>
                   {rollback
-                    ? gt`将还原下列文件中由你应用的变更。请确认目标工作树和文件。`
-                    : gt`将下列文件的交付内容写入上面的工作树。不会自动提交或推送。`}
+                    ? gt`This will revert the changes you applied to the files below. Check the target worktree and files.`
+                    : gt`This will write the delivered changes to the worktree above. Nothing will be committed or pushed automatically.`}
                 </span>
                 <ul className="list-inside list-disc font-mono text-xs wrap-anywhere select-text">
                   {selected.map((file) => (
@@ -288,21 +304,21 @@ export function DeliveryControl({
             ) : (
               <>
                 {!canWrite ? (
-                  <span>{gt`只读预览。应用和撤销需要操作与文件写入权限。`}</span>
+                  <span>{gt`Read-only preview. Applying or reverting changes requires permission to perform actions and write files.`}</span>
                 ) : busy ? (
-                  <span>{gt`会话正在工作或切换工作树，暂时只能预览。`}</span>
+                  <span>{gt`Preview only while this chat is active or switching worktrees.`}</span>
                 ) : inactive ? (
-                  <span>{gt`开发授权已变更，仅可撤销本人已应用的文件。`}</span>
+                  <span>{gt`Development permissions changed. You can only revert files you applied yourself.`}</span>
                 ) : (
-                  <span className="text-xs text-muted-foreground">{gt`逐个勾选要处理的文件。应用和撤销请分开操作。`}</span>
+                  <span className="text-xs text-muted-foreground">{gt`Select files individually. Apply and revert changes separately.`}</span>
                 )}
                 {!!preview.checks?.length && (
                   <div className="grid min-w-0 gap-2 rounded-lg border bg-muted/50 p-3 text-sm select-text">
-                    <strong>{gt`验收命令结果`}</strong>
+                    <strong>{gt`Acceptance test results`}</strong>
                     <CheckResults checks={preview.checks} />
                   </div>
                 )}
-                {!files.length && <span>{gt`本次交付没有文件差异。`}</span>}
+                {!files.length && <span>{gt`No file changes in this delivery.`}</span>}
                 {!!files.length && (
                   <div className="max-h-48 min-w-0 divide-y overflow-y-auto rounded-lg border">
                     {files.map((file) => {
@@ -325,7 +341,7 @@ export function DeliveryControl({
                         >
                           <Checkbox
                             className="mt-2.5"
-                            aria-label={gt`选择 ${{ path }}`}
+                            aria-label={gt`Select ${{ path }}`}
                             checked={checked}
                             disabled={disabled}
                             onCheckedChange={(value) => {
@@ -336,7 +352,7 @@ export function DeliveryControl({
                           <button
                             type="button"
                             aria-pressed={current === file}
-                            aria-label={gt`查看差异 · ${{ path }}`}
+                            aria-label={gt`View diff · ${{ path }}`}
                             onClick={() => setFocus(path)}
                             className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-left text-sm"
                           >
@@ -346,7 +362,11 @@ export function DeliveryControl({
                             <span
                               className={conflict ? "text-destructive" : "text-muted-foreground"}
                             >
-                              {conflict ? gt`冲突` : applied ? gt`已应用` : changeLabel(file)}
+                              {conflict
+                                ? gt`Conflict`
+                                : applied
+                                  ? gt({ context: "Changes applied to the worktree" })`Applied`
+                                  : changeLabel(file)}
                             </span>
                             {file.reason && file.reason !== preview.warning && (
                               <span className="w-full text-destructive">{file.reason}</span>
@@ -358,7 +378,7 @@ export function DeliveryControl({
                   </div>
                 )}
                 {current && (
-                  <Suspense fallback={<span>{gt`正在加载差异…`}</span>}>
+                  <Suspense fallback={<span>{gt`Loading diff…`}</span>}>
                     <DeliveryDiff file={current} />
                   </Suspense>
                 )}

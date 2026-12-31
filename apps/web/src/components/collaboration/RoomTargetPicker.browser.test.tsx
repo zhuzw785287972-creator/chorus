@@ -89,17 +89,17 @@ it("limits links to live project chats owned by this assistant, keeping archived
 it("chooses an unlinked room, switches project for creation, and targets the current worktree", async () => {
   const { picker, choose } = fixture();
   await using _screen = await render(picker);
-  await button("关联项目").click();
-  await button("关联会话 · 已有会话").click();
+  await button("Linked projects").click();
+  await button("Link chat · 已有会话").click();
   expect(choose).toHaveBeenCalledExactlyOnceWith({ kind: "link", id: base.id });
-  await button("关联项目").click();
+  await button("Linked projects").click();
   await page.getByRole("combobox").click();
   await page.getByRole("option", { name: /beta/ }).click();
-  await expect.element(button("关联会话 · 已有会话")).not.toBeInTheDocument();
-  await button("新建并关联").click();
+  await expect.element(button("Link chat · 已有会话")).not.toBeInTheDocument();
+  await button("Create and link").click();
   expect(choose).toHaveBeenLastCalledWith({ kind: "create", projectId: beta.id });
-  await button("关联项目").click();
-  const use = button("指定会话 · alpha / 运费调整");
+  await button("Linked projects").click();
+  const use = button("Target chat · alpha / 运费调整");
   await expect.element(page.getByText(linked.worktreePath!, { exact: true })).toBeVisible();
   await use.click();
   expect(choose).toHaveBeenLastCalledWith({ kind: "use", id: linked.id });
@@ -108,22 +108,26 @@ it("chooses an unlinked room, switches project for creation, and targets the cur
 it("returns to automatic routing without removing the link", async () => {
   const { picker, choose } = fixture(true, linked.id);
   await using _screen = await render(picker);
-  await expect.element(button("关联项目")).toHaveTextContent("alpha / 运费调整");
-  await button("关联项目").click();
-  await button("自动识别项目").click();
+  await expect.element(button("Linked projects")).toHaveTextContent("alpha / 运费调整");
+  await button("Linked projects").click();
+  await button("Auto-detect projects").click();
   expect(choose).toHaveBeenCalledExactlyOnceWith({ kind: "auto" });
 });
 
 it("permits unlink after revocation, blocking creation, binding, and targeted dispatch", async () => {
   const { picker, choose, grant } = fixture(false);
   await using _screen = await render(picker);
-  await button("关联项目").click();
-  for (const name of ["新建并关联", "关联会话 · 已有会话", "指定会话 · alpha / 运费调整"]) {
+  await button("Linked projects").click();
+  for (const name of [
+    "Create and link",
+    "Link chat · 已有会话",
+    "Target chat · alpha / 运费调整",
+  ]) {
     await expect.element(button(name)).toBeDisabled();
   }
-  await button("解除关联 · alpha / 运费调整").click();
+  await button("Unlink · alpha / 运费调整").click();
   expect(choose).toHaveBeenCalledExactlyOnceWith({ kind: "unlink", id: linked.id });
-  await button("关联项目").click();
-  await button("管理授权").click();
+  await button("Linked projects").click();
+  await button("Manage permissions").click();
   expect(grant).toHaveBeenCalledOnce();
 });

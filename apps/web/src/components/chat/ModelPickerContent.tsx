@@ -1,3 +1,4 @@
+import { localProviderText } from "@t3tools/client-runtime/provider-status";
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -1260,7 +1261,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     providerBadgeText={badgeTextByInstanceId.get(model.instanceId)}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
-                    notice={model.notice}
+                    notice={localProviderText(model.instanceId, model.notice, messages)}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}

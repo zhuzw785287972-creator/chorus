@@ -139,7 +139,7 @@ export function Modal({
           <div className={s.surface + (size === "wide" ? " " + s.directory : "")}>
             <div className={s.head + " " + s.spread}>
               <DialogTitle>{title}</DialogTitle>
-              <Button variant="ghost-muted" size="icon-sm" aria-label={gt`关闭`} onClick={close}>
+              <Button variant="ghost-muted" size="icon-sm" aria-label={gt`Close`} onClick={close}>
                 <X />
               </Button>
             </div>
@@ -192,7 +192,7 @@ function RoleInput({
       <AutocompleteInput
         id="jobTitle"
         maxLength={48}
-        placeholder={gt`选择或输入岗位`}
+        placeholder={gt`Select or enter a role`}
         showTrigger={roles.size > 0}
       />
       <AutocompletePopup className="w-(--anchor-width)">
@@ -232,6 +232,8 @@ type Props = {
 export function Directory({ data, initial, close, send, error, clear }: Props) {
   const gt = useGT();
   const { agentName, modelName, environmentId } = useCompanyProviders();
+  const roleLabel = (person: Profile) =>
+    person.lead && person.role === "助理" ? gt`Assistant` : person.role;
   const local = useAtomValue(localEnvironmentIdAtom);
   const preview =
     local && local === environmentId ? window.desktopBridge?.previewOrcaDirectory : undefined;
@@ -276,17 +278,19 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     if (await send(action)) onDone();
     setBusy(false);
   };
-  const cancel = <Button variant="outline" size="sm" onClick={back}>{gt`取消`}</Button>;
+  const cancel = <Button variant="outline" size="sm" onClick={back}>{gt`Cancel`}</Button>;
   if (view === "owner")
     return (
       <Modal
-        title={gt`个人资料`}
+        title={gt`Profile`}
         close={close}
-        foot={<Button size="sm" onClick={() => change("company")}>{gt`调度授权`}</Button>}
+        foot={
+          <Button size="sm" onClick={() => change("company")}>{gt`Delegation permissions`}</Button>
+        }
       >
         <div className={s.row}>
           <Avatar size={44} />
-          <b>{gt`我`}</b>
+          <b>{gt`Me`}</b>
         </div>
       </Modal>
     );
@@ -294,7 +298,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     return (
       <Modal
         key="settings"
-        title={gt`调度授权`}
+        title={gt`Delegation permissions`}
         close={close}
         error={error}
         foot={
@@ -304,7 +308,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
               size="sm"
               disabled={busy}
               onClick={() => void apply({ kind: "grant", manager: manager.id, enabled }, close)}
-            >{gt`保存`}</Button>
+            >{gt`Save`}</Button>
           </>
         }
       >
@@ -313,25 +317,27 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
           <div>
             <strong>{manager.name}</strong>
             <div className={s.sm}>
-              {gt`助理`} · {agentName(manager.model!)} · {modelName(manager.model!)}
+              {gt`Assistant`} · {agentName(manager.model!)} · {modelName(manager.model!)}
             </div>
           </div>
         </div>
         <hr className={s.line} />
         <label className={s.choose}>
           <Checkbox checked={enabled} onCheckedChange={setEnabled} />
-          {gt`允许这位助理自主创建、复用和邀请 Agent`}
+          {gt`Allow this assistant to create, reuse, and invite Agents automatically`}
         </label>
         <div
           className={s.info}
-        >{gt`授权后，助理可以跨标签调配 Agent，并维护未受保护的岗位规则。邀请仅限当前对话。撤销授权会停止新增调度，历史消息保留。开发须另行确认。`}</div>
+        >{gt`The assistant can assign Agents across tags and update unprotected role instructions. Invitations apply only to the current chat. Revoking access stops new assignments and keeps past messages. Development requires separate approval.`}</div>
       </Modal>
     );
   if (view === "members") {
     const workers = data.profiles.filter((p) => !p.lead);
     return (
-      <Modal title={gt`会话成员与资料权限`} close={close} error={error}>
-        <p className={s.sm}>{gt`Agent 只接收指定的内容。助理每次指派时可进一步缩小资料范围。`}</p>
+      <Modal title={gt`Chat members and access`} close={close} error={error}>
+        <p
+          className={s.sm}
+        >{gt`Agents receive only the content you allow. The assistant can narrow access further for each assignment.`}</p>
         {workers.map((p) => {
           const bound = data.scopes.find((x) => x.person === p.id);
           return (
@@ -341,12 +347,12 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                 <strong className="block truncate">{p.name}</strong>
                 <span className={s.sm}>
                   {!bound
-                    ? p.role
+                    ? roleLabel(p)
                     : bound.access === "project"
-                      ? gt`项目只读`
+                      ? gt`Read-only project access`
                       : bound.access === "brief"
-                        ? gt`仅指令`
-                        : gt`指定文件`}
+                        ? gt`Instructions only`
+                        : gt`Selected files`}
                 </span>
               </div>
               {bound ? (
@@ -357,7 +363,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                     setMemberScope(bound);
                     change("scope");
                   }}
-                >{gt`资料权限`}</Button>
+                >{gt({ context: "Access to shared materials" })`Content access`}</Button>
               ) : (
                 <Button
                   variant="outline"
@@ -368,14 +374,14 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                   }
                 >
                   <Plus />
-                  {gt`邀请`}
+                  {gt({ context: "Invite an Agent" })`Invite`}
                 </Button>
               )}
             </div>
           );
         })}
         {!workers.length && (
-          <div className={s.sm}>{gt`暂无可邀请的 Agent，可在 Agent 管理中新增。`}</div>
+          <div className={s.sm}>{gt`No Agents available to invite. Add one in Manage Agents.`}</div>
         )}
       </Modal>
     );
@@ -384,13 +390,13 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     const member = data.profiles.find((a) => a.id === memberScope.person);
     const backToMembers = () => change("members");
     const levels = {
-      brief: gt`仅指令，不开放项目文件`,
-      selected: gt`指定文件`,
-      project: gt`项目只读`,
+      brief: gt`Instructions only, no project files`,
+      selected: gt`Selected files`,
+      project: gt`Read-only project access`,
     };
     return (
       <Modal
-        title={gt`资料权限`}
+        title={gt({ context: "Access to shared materials" })`Content access`}
         error={error}
         close={close}
         foot={
@@ -406,8 +412,8 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                   backToMembers,
                 )
               }
-            >{gt`移出会话`}</Button>
-            <Button size="sm" variant="outline" onClick={backToMembers}>{gt`取消`}</Button>
+            >{gt`Remove from chat`}</Button>
+            <Button size="sm" variant="outline" onClick={backToMembers}>{gt`Cancel`}</Button>
             <Button
               size="sm"
               disabled={busy}
@@ -424,7 +430,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                   backToMembers,
                 )
               }
-            >{gt`保存权限`}</Button>
+            >{gt`Save permissions`}</Button>
           </>
         }
       >
@@ -433,10 +439,10 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
           <strong>{member?.name}</strong>
         </div>
         {current?.global ? (
-          <p className={s.sm}>{gt`全局对话不开放项目文件。`}</p>
+          <p className={s.sm}>{gt`Project files aren’t available in global chats.`}</p>
         ) : (
           <div className={s.formField}>
-            <label className={s.field} htmlFor="memberFiles">{gt`当前会话的代码范围`}</label>
+            <label className={s.field} htmlFor="memberFiles">{gt`Code access for this chat`}</label>
             <Select
               value={memberScope.access}
               onValueChange={(v) => {
@@ -461,7 +467,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
             value={memberScope.files.join("\n")}
             rows={4}
             onChange={(e) => setMemberScope({ ...memberScope, files: e.target.value.split("\n") })}
-            placeholder={gt`每行一个项目相对路径，不支持通配符`}
+            placeholder={gt`One project-relative path per line. Wildcards aren’t supported.`}
           />
         )}
         <label className={s.choose}>
@@ -469,16 +475,18 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
             checked={memberScope.messages}
             onCheckedChange={(messages) => setMemberScope({ ...memberScope, messages })}
           />
-          {gt`允许转交指定消息及其文件附件`}
+          {gt`Allow forwarding selected messages and their file attachments`}
         </label>
         <label className={s.choose}>
           <Checkbox
             checked={memberScope.images}
             onCheckedChange={(images) => setMemberScope({ ...memberScope, images })}
           />
-          {gt`允许转交指定图片`}
+          {gt`Allow forwarding selected images`}
         </label>
-        <p className={s.sm}>{gt`已发送的资料无法撤回。保存后另起工作会话，原对话保留。`}</p>
+        <p
+          className={s.sm}
+        >{gt`You can’t recall content already sent. Saving starts a new work session and keeps the original conversation.`}</p>
       </Modal>
     );
   }
@@ -490,7 +498,13 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       }
     };
     return (
-      <Modal key="import" title={gt`从 Orca 导入 · 预览`} close={leave} size="wide" error={error}>
+      <Modal
+        key="import"
+        title={gt`Import from Orca · Preview`}
+        close={leave}
+        size="wide"
+        error={error}
+      >
         <OrcaImport
           source={source}
           data={data}
@@ -512,7 +526,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     return (
       <Modal
         key={view}
-        title={remove ? gt`删除标签` : previous ? gt`编辑标签` : gt`新增标签`}
+        title={remove ? gt`Delete tag` : previous ? gt`Edit tag` : gt`New tag`}
         close={close}
         error={error}
         foot={
@@ -523,7 +537,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                 variant="destructive-outline"
                 size="sm"
                 onClick={() => change("deleteDept")}
-              >{gt`删除标签`}</Button>
+              >{gt`Delete tag`}</Button>
             )}
             {cancel}
             <Button
@@ -541,26 +555,28 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                 )
               }
             >
-              {remove ? gt`确认删除` : gt`保存`}
+              {remove ? gt`Confirm deletion` : gt`Save`}
             </Button>
           </>
         }
       >
         {remove ? (
-          <p>{gt`删除「${{ name: previous ?? "" }}」后，Agent 和其他标签将保留。`}</p>
+          <p>{gt`Deleting “${{ name: previous ?? "" }}” will keep all Agents and other tags.`}</p>
         ) : (
           <div className={s.formField}>
-            <label className={s.field} htmlFor="deptName">{gt`标签名称`}</label>
+            <label className={s.field} htmlFor="deptName">{gt`Tag name`}</label>
             <Input
               id="deptName"
               value={dept}
               maxLength={48}
               onChange={(e) => setDept(e.target.value)}
-              placeholder={gt`例如 后端开发`}
+              placeholder={gt`e.g. Backend development`}
             />
           </div>
         )}
-        <div className={s.info}>{gt`标签仅用于分类，调整标签不会改变 Agent 的对话或权限。`}</div>
+        <div
+          className={s.info}
+        >{gt`Tags are for organization only. Changing them won’t affect Agent chats or permissions.`}</div>
       </Modal>
     );
   }
@@ -572,11 +588,11 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     existing = data.profiles.some((a) => a.id === p.id);
   const uploadAvatar = async (file: File) => {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setAvatarError(gt`请选择 JPG、PNG 或 WebP 图片。`);
+      setAvatarError(gt`Choose a JPG, PNG, or WebP image.`);
       return;
     }
     if (file.size > MAX_COMPRESSIBLE_SOURCE_BYTES) {
-      setAvatarError(gt`图片过大，请选择 50 MB 以内的图片。`);
+      setAvatarError(gt`This image is too large. Choose one that’s 50 MB or smaller.`);
       return;
     }
     setAvatarError("");
@@ -585,7 +601,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       const avatarImage = await readAvatar(file);
       setPerson({ ...p, avatarImage });
     } catch {
-      setAvatarError(gt`无法读取这张图片，请换一张重试。`);
+      setAvatarError(gt`Couldn’t read this image. Try another one.`);
     }
     setBusy(false);
   };
@@ -597,24 +613,24 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     const versions = data.rules.filter((r) => r.person === p.id);
     return (
       <Modal
-        title={gt`SOUL 版本记录`}
+        title={gt`SOUL version history`}
         close={() => change(data.profiles.find((item) => item.id === p.id) ?? p)}
         error={error}
       >
         <p
           className={s.sm}
-        >{gt`每行是一段。你保存的改动自动保护，助理只能调整未保护的段落。回退会新增一个版本，历史记录保留。`}</p>
+        >{gt`Each line is a separate section. Sections you edit are protected automatically. The assistant can only edit unprotected sections. Restoring a version creates a new one and keeps the history.`}</p>
         {versions.map((v, i) => (
           <section key={v.version} className="border-b pb-3 last:border-0">
             <div className={s.spread}>
               <strong>
                 v{v.version} ·{" "}
                 {v.author === "user"
-                  ? gt`我`
-                  : (data.profiles.find((x) => x.id === v.author)?.name ?? gt`原助理`)}
+                  ? gt`Me`
+                  : (data.profiles.find((x) => x.id === v.author)?.name ?? gt`Former assistant`)}
               </strong>
               {i === 0 ? (
-                <span className={s.sm}>{gt`当前版本`}</span>
+                <span className={s.sm}>{gt`Current version`}</span>
               ) : (
                 <Button
                   variant="outline"
@@ -626,17 +642,17 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                       back,
                     )
                   }
-                >{gt`回退到此版`}</Button>
+                >{gt`Restore this version`}</Button>
               )}
             </div>
             <div className={s.sm}>
               {new Date(v.at).toLocaleString()}
-              {v.restored ? gt` · 回退自 v${{ n: v.restored }}` : ""}
+              {v.restored ? gt` · Restored from v${{ n: v.restored }}` : ""}
             </div>
             {v.blocks.map((b) => (
               <p key={b.id} className="mt-2 text-sm [overflow-wrap:anywhere]">
                 {b.protected && (
-                  <span className="mr-1 rounded bg-muted px-1 text-xs text-muted-foreground">{gt`已保护`}</span>
+                  <span className="mr-1 rounded bg-muted px-1 text-xs text-muted-foreground">{gt`Protected`}</span>
                 )}
                 {b.text}
               </p>
@@ -651,7 +667,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       <Modal
         key="delete"
         close={close}
-        title={gt`删除 Agent`}
+        title={gt`Delete Agent`}
         error={error}
         foot={
           <>
@@ -661,17 +677,17 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
               size="sm"
               disabled={busy}
               onClick={() => void apply({ kind: "remove", id: p.id }, back)}
-            >{gt`确认删除`}</Button>
+            >{gt`Confirm deletion`}</Button>
           </>
         }
       >
-        {gt`确定从 Agent 列表和所有会话中移除「${{ name: p.name }}」？历史发言会保留。`}
+        {gt`Remove “${{ name: p.name }}” from the Agent list and all chats? Past messages will be kept.`}
       </Modal>
     );
   if (discard)
     return (
       <Modal
-        title={gt`放弃未保存的修改？`}
+        title={gt`Discard unsaved changes?`}
         close={() => setDiscard(null)}
         foot={
           <>
@@ -679,7 +695,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
               variant="outline"
               size="sm"
               onClick={() => setDiscard(null)}
-            >{gt`继续编辑`}</Button>
+            >{gt`Keep editing`}</Button>
             <Button
               variant="destructive"
               size="sm"
@@ -687,10 +703,10 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                 setDiscard(null);
                 discard();
               }}
-            >{gt`放弃修改`}</Button>
+            >{gt({ context: "Discard Agent profile edits" })`Discard changes`}</Button>
           </>
         }
-      >{gt`当前 Agent 的修改还没有保存。`}</Modal>
+      >{gt`You have unsaved changes to this Agent.`}</Modal>
     );
   const leave = (next: () => void) => {
     if (busy) return;
@@ -709,10 +725,10 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
             setPerson(p);
             change("deletePerson");
           }}
-        >{gt`删除 Agent`}</Button>
+        >{gt`Delete Agent`}</Button>
       )}
       {directory && existing ? (
-        <Button variant="outline" size="sm" onClick={() => leave(close)}>{gt`取消`}</Button>
+        <Button variant="outline" size="sm" onClick={() => leave(close)}>{gt`Cancel`}</Button>
       ) : (
         cancel
       )}
@@ -736,7 +752,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
           )
         }
       >
-        {existing ? gt`保存设置` : gt`添加 Agent`}
+        {existing ? gt`Save settings` : gt`Add Agent`}
       </Button>
     </>
   );
@@ -747,9 +763,9 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
           <Avatar person={p} size={54} />
           {directory && (
             <div className="min-w-0 flex-1">
-              <h2 className={s.cut}>{p.name || gt`新增 Agent`}</h2>
+              <h2 className={s.cut}>{p.name || gt`New Agent`}</h2>
               <small className={s.cut}>
-                {p.role && p.name !== p.role ? p.role : agentName(p.model ?? manager.model!)}
+                {p.role && p.name !== p.role ? roleLabel(p) : agentName(p.model ?? manager.model!)}
               </small>
             </div>
           )}
@@ -758,7 +774,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
               ref={avatarInput}
               type="file"
               hidden
-              aria-label={gt`选择头像图片（JPG、PNG 或 WebP）`}
+              aria-label={gt`Choose an avatar image (JPG, PNG, or WebP)`}
               accept="image/jpeg,image/png,image/webp"
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
@@ -774,18 +790,18 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                 onClick={() => avatarInput.current?.click()}
               >
                 <Camera />
-                {p.avatarImage ? gt`更换头像` : gt`上传头像`}
+                {p.avatarImage ? gt`Change avatar` : gt`Upload avatar`}
               </Button>
               {(p.avatarImage || p.avatar) && (
                 <InlineButton
                   data-link=""
                   disabled={busy}
                   onClick={() => chooseFace(null)}
-                >{gt`恢复默认`}</InlineButton>
+                >{gt`Restore default`}</InlineButton>
               )}
             </div>
             {!directory && (
-              <div className="mt-1 text-xs text-muted-foreground">{gt`JPG、PNG 或 WebP，自动居中裁剪为方形`}</div>
+              <div className="mt-1 text-xs text-muted-foreground">{gt`JPG, PNG, or WebP. Automatically center-cropped to a square.`}</div>
             )}
           </div>
         </div>
@@ -794,7 +810,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
             {avatarError}
           </div>
         )}
-        {directory && <div className={s.field}>{gt`头像`}</div>}
+        {directory && <div className={s.field}>{gt`Avatar`}</div>}
         <div className={s.faces}>
           {faces.map((src, i) => (
             <button
@@ -805,7 +821,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                 s.face +
                 (!p.avatarImage && defaultFace(p) === i + 1 ? " " + s.chosen : "")
               }
-              aria-label={gt`头像 ${{ number: i + 1 }}`}
+              aria-label={gt`Avatar ${{ number: i + 1 }}`}
               aria-pressed={!p.avatarImage && defaultFace(p) === i + 1}
               disabled={busy}
               onClick={() => chooseFace(i + 1)}
@@ -817,17 +833,17 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       </div>
       <div className={s.staffFields}>
         <div>
-          <label htmlFor="staffName" className={s.field}>{gt`Agent 名称`}</label>
+          <label htmlFor="staffName" className={s.field}>{gt`Agent name`}</label>
           <Input
             id="staffName"
             value={p.name}
             maxLength={48}
             onChange={(e) => setPerson({ ...p, name: e.target.value })}
-            placeholder={gt`输入 Agent 名称`}
+            placeholder={gt`Enter an Agent name`}
           />
         </div>
         <div>
-          <label htmlFor="jobTitle" className={s.field}>{gt`岗位`}</label>
+          <label htmlFor="jobTitle" className={s.field}>{gt`Role`}</label>
           <RoleInput
             suggestions={data.profiles.filter((x) => !x.lead).map((x) => x.role)}
             value={p.role}
@@ -837,14 +853,17 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       </div>
       {data.departments.length > 0 && (
         <div className={s.formField}>
-          <label htmlFor="profileTags" className={s.field}>{gt`标签（可选，可多选）`}</label>
+          <label
+            htmlFor="profileTags"
+            className={s.field}
+          >{gt`Tags (optional, select multiple)`}</label>
           <Select
             multiple
             value={[...tagsOf(p)]}
             onValueChange={(tags) => setPerson({ ...p, tags, department: tags[0] ?? null })}
           >
-            <SelectTrigger className="w-full" id="profileTags" aria-label={gt`标签`}>
-              <SelectValue>{tagsOf(p).join("、") || gt`未打标签`}</SelectValue>
+            <SelectTrigger className="w-full" id="profileTags" aria-label={gt`Tags`}>
+              <SelectValue>{tagsOf(p).join("、") || gt`Untagged`}</SelectValue>
             </SelectTrigger>
             <SelectPopup
               alignItemWithTrigger={false}
@@ -865,15 +884,17 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       <div className={s.modelFields}>
         <div className={s.formField}>
           <div className={s.spread}>
-            <span className={s.field}>{lead ? gt`Agent / 模型` : gt`日常对话 · Agent / 模型`}</span>
+            <span className={s.field}>
+              {lead ? gt`Agent / model` : gt`Direct chats · Agent / model`}
+            </span>
             {!lead &&
               (p.model ? (
                 <InlineButton
                   data-link=""
                   onClick={() => setPerson({ ...p, model: null })}
-                >{gt`跟随助理默认设置`}</InlineButton>
+                >{gt`Use the assistant’s default settings`}</InlineButton>
               ) : (
-                <small className={s.sm}>{gt`跟随助理`}</small>
+                <small className={s.sm}>{gt`Follow assistant`}</small>
               ))}
           </div>
           <AgentModel
@@ -885,14 +906,14 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
         {!lead && (
           <div className={s.formField}>
             <div className={s.spread}>
-              <span className={s.field}>{gt`工作会话 · Agent / 模型`}</span>
+              <span className={s.field}>{gt`Work sessions · Agent / model`}</span>
               {p.workModel ? (
                 <InlineButton
                   data-link=""
                   onClick={() => setPerson({ ...p, workModel: null })}
-                >{gt`恢复跟随助理`}</InlineButton>
+                >{gt`Reset to assistant settings`}</InlineButton>
               ) : (
-                <span className={s.sm}>{gt`跟随当前会话的助理`}</span>
+                <span className={s.sm}>{gt`Follow the assistant in this chat`}</span>
               )}
             </div>
             <AgentModel
@@ -905,7 +926,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       </div>
       <div className={s.formField}>
         <div className={s.spread}>
-          <label className={s.field} htmlFor="soul">{gt`SOUL · 岗位规则`}</label>
+          <label className={s.field} htmlFor="soul">{gt`SOUL · Role instructions`}</label>
           {existing && (
             <InlineButton
               data-link=""
@@ -914,7 +935,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                 change("history");
               }}
             >
-              {gt`版本记录`} · v{p.ruleVersion}
+              {gt`Version history`} · v{p.ruleVersion}
             </InlineButton>
           )}
         </div>
@@ -924,13 +945,13 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
           value={p.soul}
           maxLength={12000}
           onChange={(e) => setPerson({ ...p, soul: e.target.value })}
-          placeholder={gt`填写工作职责和要求`}
+          placeholder={gt`Describe the role and its responsibilities`}
         />
       </div>
       <div className={s.sm}>
         {lead
-          ? gt`修改岗位不会改变助理身份和调度授权。对话里可单独切换模型。`
-          : gt`你改过的段落自动保护。直接 @ Agent 使用日常模型，助理指派时使用工作模型。修改只影响新工作，已打开的会话保留。`}
+          ? gt`Changing the role won’t affect assistant status or delegation permissions. You can change the model for each chat.`
+          : gt`Sections you edit are protected automatically. Direct mentions use the chat model. Assignments from the assistant use the work model. Changes apply to new work only. Open sessions are preserved.`}
       </div>
     </>
   );
@@ -938,7 +959,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     return (
       <Modal
         key={p.id}
-        title={lead ? gt`助理设置` : existing ? gt`编辑 Agent` : gt`新增 Agent`}
+        title={lead ? gt`Assistant settings` : existing ? gt`Edit Agent` : gt`New Agent`}
         close={() => leave(close)}
         error={error}
         foot={foot}
@@ -947,7 +968,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
       </Modal>
     );
   const roleName = (p: Profile) =>
-    p.lead && p.role !== "助理" ? gt`助理 · ${{ role: p.role }}` : p.role;
+    p.lead && p.role !== "助理" ? gt`Assistant · ${{ role: p.role }}` : roleLabel(p);
   const match = (p: Profile) =>
     filter === null || (filter ? tagsOf(p).includes(filter) : !tagsOf(p).length);
   const rows = data.profiles.filter(
@@ -977,7 +998,13 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
     </button>
   );
   return (
-    <Modal title={gt`Agent 管理`} size="wide" close={() => leave(close)} error={error} foot={foot}>
+    <Modal
+      title={gt`Manage Agents`}
+      size="wide"
+      close={() => leave(close)}
+      error={error}
+      foot={foot}
+    >
       <div className={s.directoryBody}>
         <div className={s.deptPane}>
           <div className={s.query}>
@@ -987,7 +1014,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={gt`搜索 Agent 或岗位`}
+              placeholder={gt`Search Agents or roles`}
             />
           </div>
 
@@ -995,13 +1022,13 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
             <Button
               variant="ghost-muted"
               size="sm"
-              aria-label={gt`筛选与管理标签`}
+              aria-label={gt`Filter and manage tags`}
               aria-expanded={showTags}
               onClick={() => setShowTags(!showTags)}
             >
               <Tag />
               <span className="max-w-20 truncate">
-                {filter === null ? gt`标签` : filter || gt`未打标签`}
+                {filter === null ? gt`Tags` : filter || gt`Untagged`}
               </span>
             </Button>
             <Button
@@ -1022,25 +1049,25 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
               }
             >
               <Plus />
-              {gt`新增 Agent`}
+              {gt`New Agent`}
             </Button>
           </div>
           {showTags && (
             <div className={s.deptList}>
-              {group(null, gt`全部 Agent`, data.profiles.length)}
+              {group(null, gt`All Agents`, data.profiles.length)}
               {data.departments.map((d) =>
                 group(d, d, data.profiles.filter((item) => tagsOf(item).includes(d)).length),
               )}
-              {group("", gt`未打标签`, data.profiles.filter((item) => !tagsOf(item).length).length)}
+              {group("", gt`Untagged`, data.profiles.filter((item) => !tagsOf(item).length).length)}
               <div className={s.spread}>
                 <InlineButton data-link="" onClick={() => leave(() => editDept(null))}>
                   <Plus size={14} />
-                  {gt`新增标签`}
+                  {gt`New tag`}
                 </InlineButton>
                 {filter && (
                   <InlineButton data-link="" onClick={() => leave(() => editDept(filter))}>
                     <Pencil size={14} />
-                    {gt`编辑标签`}
+                    {gt`Edit tag`}
                   </InlineButton>
                 )}
               </div>
@@ -1050,7 +1077,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
             {rows.map((item) => (
               <button
                 key={item.id}
-                aria-label={gt`编辑 ${{ name: item.name }}`}
+                aria-label={gt`Edit ${{ name: item.name }}`}
                 className={s.plain + " " + s.staffItem + (item.id === p.id ? " " + s.chosen : "")}
                 aria-pressed={item.id === p.id}
                 onClick={() => {
@@ -1074,7 +1101,7 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
             ))}
             {!rows.length && (
               <div className={s.sm + " px-2 py-4"}>
-                {query ? gt`没有匹配的 Agent` : gt`暂无 Agent`}
+                {query ? gt`No matching Agents` : gt`No Agents yet`}
               </div>
             )}
           </div>
@@ -1092,13 +1119,13 @@ export function Directory({ data, initial, close, send, error, clear }: Props) {
                   } catch {
                     setSource({
                       profiles: [],
-                      error: gt`无法读取本机 Orca 的 Agent 档案。原有配置没有变化。`,
+                      error: gt`Couldn’t read local Orca Agent profiles. Your settings haven’t changed.`,
                     });
                   }
                   setBusy(false);
                 })
               }
-            >{gt`从 Orca 导入`}</Button>
+            >{gt`Import from Orca`}</Button>
           )}
         </div>
         <section key={p.id} className={s.staffPane}>

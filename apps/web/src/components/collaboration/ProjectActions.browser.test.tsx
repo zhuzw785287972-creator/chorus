@@ -74,18 +74,20 @@ it("uses the native context menu for both entry points, protects rooms and resto
   );
   const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
   await page.getByRole("button", { name: "beta", exact: true }).click({ button: "right" });
-  await expect.element(item("移除项目（仍有对话，请归档）")).toBeDisabled();
-  await expect.element(item("复制项目路径")).toBeEnabled();
+  await expect
+    .element(item("Remove project (active chats remain, archive the project instead)"))
+    .toBeDisabled();
+  await expect.element(item("Copy project path")).toBeEnabled();
   await userEvent.keyboard("{Escape}");
-  await page.getByRole("button", { name: "alpha 项目操作" }).click();
-  await expect.element(item("取消置顶项目")).toBeVisible();
-  await expect.element(item("归档项目")).toBeVisible();
+  await page.getByRole("button", { name: "Project actions for alpha" }).click();
+  await expect.element(item("Unpin project")).toBeVisible();
+  await expect.element(item("Archive project")).toBeVisible();
   await userEvent.keyboard("{Escape}");
-  const archived = page.getByRole("button", { name: "old 项目操作" });
+  const archived = page.getByRole("button", { name: "Project actions for old" });
   await expect.element(archived).not.toBeInTheDocument();
-  await page.getByRole("button", { name: /已归档项目/ }).click();
+  await page.getByRole("button", { name: /Archived projects/ }).click();
   await archived.click();
-  await expect.element(item("恢复项目")).toBeVisible();
+  await expect.element(item("Restore project")).toBeVisible();
   await userEvent.keyboard("{Escape}");
 });
 

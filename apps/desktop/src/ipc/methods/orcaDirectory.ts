@@ -4,9 +4,11 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import { msg } from "gt-i18n";
 import { collaborationDesktop } from "../../app/CollaborationBuild.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopCustomFrontend from "../../app/DesktopCustomFrontend.ts";
+import { m } from "../../i18n/messages.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -66,10 +68,11 @@ export const readOrcaDirectory = Effect.fn("desktop.readOrcaDirectory")(function
     "profile-state.db",
   );
   const location = yield* fs.realPath(file).pipe(Effect.orElseSucceed(() => ""));
-  if (file !== location) return failed("未找到本机 Orca 的默认 Bot 档案。");
+  if (file !== location)
+    return failed(m(msg("Couldn’t find the default Orca bot profiles on this computer.")));
   const rows = yield* Effect.try({
     try: () => catalogue(file),
-    catch: () => failed("暂时无法读取 Orca Bot 档案，请稍后重试。"),
+    catch: () => failed(m(msg("Couldn’t read Orca bot profiles. Try again later."))),
   }).pipe(Effect.catch((error) => Effect.succeed(error)));
   if ("error" in rows) return rows;
   const profiles = yield* Effect.forEach(rows, ({ folder, role, ...row }) =>
@@ -79,7 +82,7 @@ export const readOrcaDirectory = Effect.fn("desktop.readOrcaDirectory")(function
         ...row,
         role: role?.trim() || row.name,
         soul: "",
-        problem: "找不到可安全读取的 SOUL.md。",
+        problem: m(msg("No SOUL.md file could be read safely.")),
       };
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(folder)) return unavailable;
       const resolved = yield* fs.realPath(candidate);
@@ -88,9 +91,19 @@ export const readOrcaDirectory = Effect.fn("desktop.readOrcaDirectory")(function
       if (info.type !== "File" || Number(info.size) > 48000) return unavailable;
       const soul = (yield* fs.readFileString(resolved)).trim();
       if (!soul || soul.length > 12000)
-        return { ...unavailable, problem: "SOUL 为空或超过 12000 字，请在原处整理后重试。" };
+        return {
+          ...unavailable,
+          problem: m(
+            msg("SOUL is empty or exceeds 12,000 characters. Edit the original and try again."),
+          ),
+        };
       if (credential.test(soul))
-        return { ...unavailable, problem: "SOUL 疑似包含凭据，已跳过，请移除后重新预览。" };
+        return {
+          ...unavailable,
+          problem: m(
+            msg("Skipped because SOUL may contain credentials. Remove them and preview again."),
+          ),
+        };
       if (
         !row.name.trim() ||
         row.name !== row.name.trim() ||
@@ -103,18 +116,23 @@ export const readOrcaDirectory = Effect.fn("desktop.readOrcaDirectory")(function
         unavailable.role.length > 48 ||
         (row.department?.length ?? 0) > 48
       )
-        return { ...unavailable, problem: "名称、岗位或标签不符合要求。" };
+        return { ...unavailable, problem: m(msg("Invalid name, role, or tag.")) };
       return { ...unavailable, soul, problem: null };
     }).pipe(
       Effect.orElseSucceed(() => ({
         ...row,
         role: role || row.name,
         soul: "",
-        problem: "SOUL.md 无法读取，已跳过。",
+        problem: m(msg("Skipped because SOUL.md couldn’t be read.")),
       })),
     ),
   );
-  return { profiles, error: profiles.length ? null : "本机 Orca 默认档案里没有 Bot。" };
+  return {
+    profiles,
+    error: profiles.length
+      ? null
+      : m(msg("No bots found in the default Orca profile on this computer.")),
+  };
 });
 
 export const previewOrcaDirectory = DesktopIpc.makeIpcMethod({
@@ -131,7 +149,7 @@ export const previewOrcaDirectory = DesktopIpc.makeIpcMethod({
       frontend.current() ||
       !(yield* settings.get).localEnvironmentEnabled
     )
-      return failed("请在本机协作桌面版中预览。");
+      return failed(m(msg("Open the local Chorus desktop app to preview these profiles.")));
     return yield* readOrcaDirectory(environment.homeDirectory);
   }),
 });

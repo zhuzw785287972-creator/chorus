@@ -160,18 +160,21 @@ function WorkTab({
         {busy ? (
           <span
             role="status"
-            aria-label={gt`工作中`}
+            aria-label={gt`Working`}
             className="size-2 rounded-full bg-success-foreground"
           />
         ) : unread ? (
           <span
             role="status"
-            aria-label={gt`有新回复`}
+            aria-label={gt`New reply`}
             className="size-2 rounded-full bg-info-foreground"
           />
         ) : null}
       </Tabs.Tab>
-      <PanelTabCloseButton label={gt`关闭标签 · ${{ name: person.name + suffix }}`} onClick={close}>
+      <PanelTabCloseButton
+        label={gt`Close tab · ${{ name: person.name + suffix }}`}
+        onClick={close}
+      >
         <X />
       </PanelTabCloseButton>
     </div>
@@ -216,7 +219,13 @@ export function WorkSessions({
       const worker: Profile | undefined =
         profiles.get(person) ??
         (last
-          ? { id: person, name: last.name, role: gt`已移除`, soul: "", model: last.requested }
+          ? {
+              id: person,
+              name: last.name,
+              role: gt({ context: "Agent removed from a chat" })`Removed`,
+              soul: "",
+              model: last.requested,
+            }
           : undefined);
       if (!worker) return [];
       const index = (counts.get(worker.name) ?? 0) + 1;
@@ -263,7 +272,7 @@ export function WorkSessions({
     if (replies) {
       const single = replies.length === 1 ? replies[0] : undefined;
       const author = single && profiles.get(single.person);
-      const name = single?.name ?? gt`Agent 回报`;
+      const name = single?.name ?? gt`Agent report`;
       instructions.set(job.id, {
         name,
         sender: author ? (
@@ -286,12 +295,12 @@ export function WorkSessions({
   }
   const access =
     current?.mode === "edit"
-      ? gt`独立工作区`
+      ? gt`Isolated workspace`
       : current?.access === "selected"
-        ? gt`指定文件只读`
+        ? gt`Read-only access to selected files`
         : current?.access === "brief"
-          ? gt`仅限提供的资料`
-          : gt`项目只读`;
+          ? gt`Provided materials only`
+          : gt`Read-only project access`;
   const content = (
     <Tabs.Root
       className={s.workPane + " flex min-h-0 flex-1 flex-col bg-background"}
@@ -302,7 +311,7 @@ export function WorkSessions({
     >
       <div className="flex h-13.5 min-h-11 shrink-0 [@media(max-height:540px)]:h-11 items-center gap-1 border-b px-2 [-webkit-app-region:no-drag]">
         <Tabs.List
-          aria-label={gt`工作会话`}
+          aria-label={gt`Work session`}
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:thin]"
         >
           {sessions.ids.map((id) => {
@@ -324,7 +333,9 @@ export function WorkSessions({
         </Tabs.List>
         <Menu>
           <MenuTrigger
-            render={<Button size="icon-sm" variant="ghost-muted" aria-label={gt`切换工作会话`} />}
+            render={
+              <Button size="icon-sm" variant="ghost-muted" aria-label={gt`Switch work session`} />
+            }
           >
             <ChevronDown />
           </MenuTrigger>
@@ -342,7 +353,7 @@ export function WorkSessions({
                   )}
                   {p.last && (
                     <small className="block text-muted-foreground">
-                      {p.last.state === "running" ? gt`工作中` : gt`最近活动`} ·{" "}
+                      {p.last.state === "running" ? gt`Working` : gt`Recent activity`} ·{" "}
                       {new Date(p.last.updated).toLocaleString()}
                     </small>
                   )}
@@ -355,7 +366,7 @@ export function WorkSessions({
         <Button
           size="icon-sm"
           variant="ghost-muted"
-          aria-label={expanded ? gt`还原工作会话` : gt`最大化工作会话`}
+          aria-label={expanded ? gt`Restore work session` : gt`Maximize work session`}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? <Minimize2 /> : <Maximize2 />}
@@ -363,7 +374,7 @@ export function WorkSessions({
         <Button
           size="icon-sm"
           variant="ghost-muted"
-          aria-label={gt`收起工作会话`}
+          aria-label={gt`Collapse work session`}
           onClick={sessions.hide}
         >
           <X />
@@ -404,7 +415,7 @@ export function WorkSessions({
           <div className="mx-4.75 flex shrink-0 items-center justify-between border-t py-2 [@media(max-height:540px)]:py-0.5 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <CheckCheck className="size-4 text-success-foreground" />
-              {gt`已回到群聊`}
+              {gt`Back in group chat`}
             </span>
             <Button
               variant="ghost-muted"
@@ -415,7 +426,7 @@ export function WorkSessions({
                 jump(result);
               }}
             >
-              {gt`查看消息`}
+              {gt`View message`}
               <ArrowUpRight />
             </Button>
           </div>
@@ -450,13 +461,13 @@ export function WorkSessions({
               : "h-[86dvh] [@media(max-height:540px)]:h-[calc(100dvh-2rem)] max-w-3xl overflow-hidden"
           }
         >
-          <DialogTitle className="sr-only">{gt`工作会话`}</DialogTitle>
+          <DialogTitle className="sr-only">{gt`Work session`}</DialogTitle>
           {content}
         </DialogPopup>
       </Dialog>
     );
   return (
-    <RoomPanel work room={room.id} title={gt`工作会话`}>
+    <RoomPanel work room={room.id} title={gt`Work session`}>
       {content}
     </RoomPanel>
   );

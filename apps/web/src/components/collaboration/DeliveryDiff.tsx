@@ -28,10 +28,10 @@ export default function DeliveryDiff({ file }: { file: DeliveryPreview["files"][
     return (
       <span className="text-xs text-muted-foreground">
         {before === after
-          ? gt`没有可显示的文本差异。`
+          ? gt`No text diff to display.`
           : before === null
-            ? gt`新增空文件`
-            : gt`删除空文件`}
+            ? gt`Empty file added`
+            : gt`Empty file deleted`}
       </span>
     );
   const diff = parseDiffFromFile(
@@ -43,13 +43,17 @@ export default function DeliveryDiff({ file }: { file: DeliveryPreview["files"][
   return (
     <div
       className="min-w-0 overflow-auto rounded-md border text-xs select-text"
-      aria-label={gt`文件差异 · ${{ path }}`}
+      aria-label={gt`File diff · ${{ path }}`}
     >
       {whitespace && (
         <div className="flex items-center justify-between gap-2 px-3 py-1 text-xs text-muted-foreground">
-          {showAll ? gt`已显示完整改动。` : gt`空白差异已隐藏，应用时仍会写入完整改动。`}
+          {showAll
+            ? gt`Showing all changes.`
+            : gt`Whitespace changes are hidden. They’ll still be applied.`}
           <Button variant="ghost" size="xs" onClick={() => setShowAll(!showAll)}>
-            {showAll ? gt`隐藏空白差异` : gt`查看全部改动`}
+            {showAll
+              ? gt({ context: "Delivery diff display option" })`Hide whitespace changes`
+              : gt`Show all changes`}
           </Button>
         </div>
       )}

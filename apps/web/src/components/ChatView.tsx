@@ -4537,7 +4537,7 @@ export default function ChatView(props: ChatViewProps) {
                               />
                             ) : null}
                             {managedWork && !embeddedWork && (
-                              <div className="px-3 py-2 text-center text-xs text-muted-foreground">{gt`工作会话 · 请在群聊中指派或补充要求`}</div>
+                              <div className="px-3 py-2 text-center text-xs text-muted-foreground">{gt`Work session · Assign work or add instructions in the group chat`}</div>
                             )}
                             {!composerMounted ? null : (
                               <ChatComposer

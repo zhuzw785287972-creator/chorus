@@ -54,12 +54,7 @@ export function chatModels(
   );
   const options = catalog.map((o) => {
     if (o.providerKey !== localGrokId && o.providerKey !== "omp-local") return o;
-    const providerLabel =
-      o.providerKey === localGrokId && o.providerLabel === "Grok Build · 本机"
-        ? "Grok Build"
-        : o.providerLabel === "Omp Local"
-          ? "OMP"
-          : o.providerLabel;
+    const providerLabel = o.providerLabel === "Omp Local" ? "OMP" : o.providerLabel;
     const match = /^magpie\/([^/]+)\/(.+)$/u.exec(o.slug);
     if (!match?.[1]) return { ...o, providerLabel };
     const route = match[1];

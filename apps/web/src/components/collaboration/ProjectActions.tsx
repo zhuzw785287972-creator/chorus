@@ -106,7 +106,7 @@ export function ProjectList({
             onClick={() => setExpanded(!expanded)}
           >
             <Archive />
-            {gt`已归档项目`} <span className="tabular-nums">{archived.length}</span>
+            {gt`Archived projects`} <span className="tabular-nums">{archived.length}</span>
             {expanded ? <ChevronDown /> : <ChevronRight />}
           </Button>
           {expanded && renderSection(archived)}
@@ -135,8 +135,8 @@ export function ProjectActions({
   const organize = operate && canOrganizeProjectGroup(memberProjects);
   const removeProject = useRemoveProjectMembers();
   const { copyToClipboard } = useCopyToClipboard({
-    onCopy: () => toastManager.add({ type: "success", title: gt`已复制项目路径` }),
-    onError: () => toastManager.add({ type: "error", title: gt`复制项目路径失败` }),
+    onCopy: () => toastManager.add({ type: "success", title: gt`Project path copied` }),
+    onError: () => toastManager.add({ type: "error", title: gt`Couldn’t copy project path` }),
   });
   const editors = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
@@ -160,24 +160,24 @@ export function ProjectActions({
         : { x: event.clientX, y: event.clientY };
     const blocked = removalBlock();
     const removalLabels = {
-      live: gt`移除项目（仍有对话，请归档）`,
-      archive: gt`移除项目（有归档会话）`,
-      trash: gt`移除项目（回收站有保留内容）`,
+      live: gt`Remove project (active chats remain, archive the project instead)`,
+      archive: gt`Remove project (contains archived chats)`,
+      trash: gt`Remove project (items remain in Trash)`,
     };
     const items: ContextMenuItem[] = [
-      { id: "rename", label: gt`重命名项目`, icon: "pencil", disabled: !operate },
-      { id: "copy", label: gt`复制项目路径`, icon: "copy" },
+      { id: "rename", label: gt`Rename project`, icon: "pencil", disabled: !operate },
+      { id: "copy", label: gt`Copy project path`, icon: "copy" },
       ...effectiveEditors.map((editor) => ({
         id: `open:${editor}`,
         disabled: !canOpenEditor,
-        label: gt`在 ${{ editor: editorLabelForPlatform(editor, navigator.platform, messages) }} 中打开`,
+        label: gt`Open in ${{ editor: editorLabelForPlatform(editor, navigator.platform, messages) }}`,
       })),
       ...(archived
         ? []
         : [
             {
               id: "pin",
-              label: pinned ? gt`取消置顶项目` : gt`置顶项目`,
+              label: pinned ? gt`Unpin project` : gt`Pin project`,
               icon: pinned ? "pin-off" : "pin",
               disabled: !organize,
               separatorBefore: true,
@@ -185,13 +185,13 @@ export function ProjectActions({
           ]),
       {
         id: "archive",
-        label: archived ? gt`恢复项目` : gt`归档项目`,
+        label: archived ? gt`Restore project` : gt`Archive project`,
         icon: archived ? "archive-restore" : "archive",
         disabled: !organize,
       },
       {
         id: "remove",
-        label: blocked ? removalLabels[blocked] : gt`移除项目`,
+        label: blocked ? removalLabels[blocked] : gt`Remove project`,
         destructive: true,
         icon: "trash-2",
         disabled: !operate || !!blocked,
@@ -211,14 +211,18 @@ export function ProjectActions({
         return;
       case "pin":
         if (organize)
-          await updateProjectGroup(memberProjects, { pinned: !pinned }, gt`更新项目置顶状态失败`);
+          await updateProjectGroup(
+            memberProjects,
+            { pinned: !pinned },
+            gt`Couldn’t update project pin`,
+          );
         return;
       case "archive":
         if (organize)
           await updateProjectGroup(
             memberProjects,
             { archived: !archived },
-            gt`更新项目归档状态失败`,
+            gt`Couldn’t update project archive status`,
           );
         return;
       case "remove":
@@ -242,12 +246,12 @@ export function ProjectActions({
       >
         {children}
         {pinned && !archived && (
-          <Pin aria-label={gt`已置顶`} className="size-3 text-muted-foreground" />
+          <Pin aria-label={gt`Pinned`} className="size-3 text-muted-foreground" />
         )}
         <Button
           variant="ghost-muted"
           size="icon-sm"
-          aria-label={gt`${{ project: project.title }} 项目操作`}
+          aria-label={gt`Project actions for ${{ project: project.title }}`}
           aria-haspopup="menu"
           onClick={showMenu}
         >
@@ -255,7 +259,7 @@ export function ProjectActions({
         </Button>
       </div>
       {name !== null && (
-        <Modal title={gt`重命名项目`} close={() => setName(null)}>
+        <Modal title={gt`Rename project`} close={() => setName(null)}>
           <form
             className="flex flex-col gap-4"
             onSubmit={async (event) => {
@@ -264,14 +268,14 @@ export function ProjectActions({
               if (!title || !operate) return;
               if (
                 title === project.title ||
-                (await updateProjectGroup(memberProjects, { title }, gt`重命名项目失败`))._tag ===
-                  "Success"
+                (await updateProjectGroup(memberProjects, { title }, gt`Couldn’t rename project`))
+                  ._tag === "Success"
               )
                 setName(null);
             }}
           >
             <Input
-              aria-label={gt`项目名称`}
+              aria-label={gt`Project name`}
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -281,8 +285,8 @@ export function ProjectActions({
                 variant="outline"
                 type="button"
                 onClick={() => setName(null)}
-              >{gt`取消`}</Button>
-              <Button type="submit" disabled={!operate || !name.trim()}>{gt`保存`}</Button>
+              >{gt`Cancel`}</Button>
+              <Button type="submit" disabled={!operate || !name.trim()}>{gt`Save`}</Button>
             </div>
           </form>
         </Modal>

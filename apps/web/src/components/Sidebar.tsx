@@ -4534,7 +4534,7 @@ export default function Sidebar({
           className="mx-2 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-accent"
         >
           <UsersRound size={15} />
-          <T>打开所属群聊</T>
+          <T>Open group chat</T>
         </Link>
       )}
     </>

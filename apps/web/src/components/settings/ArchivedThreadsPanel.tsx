@@ -120,7 +120,7 @@ function ArchivedChats({
         return (
           <SettingsSection
             key={view}
-            title={view === "archive" ? gt`已归档对话` : gt`回收站`}
+            title={view === "archive" ? gt`Archived chats` : gt`Trash`}
             icon={view === "archive" ? <ArchiveIcon /> : <Trash2Icon />}
           >
             {chats.map(({ room, project }) => (
@@ -135,16 +135,16 @@ function ArchivedChats({
                       size="sm"
                       variant="outline"
                       disabled={!state.operate || !state.connected}
-                      aria-label={gt`恢复会话 · ${{ title: room.title }}`}
+                      aria-label={gt`Restore chat · ${{ title: room.title }}`}
                       onClick={() => void apply([room], "restore")}
-                    >{gt`恢复`}</Button>
+                    >{gt({ context: "Restore an archived or deleted chat" })`Restore`}</Button>
                     {view === "trash" && (
                       <Button
                         size="icon-sm"
                         variant="ghost-destructive"
                         disabled={!state.operate || !state.connected}
-                        aria-label={gt`永久删除 · ${{ title: room.title }}`}
-                        title={gt`永久删除`}
+                        aria-label={gt`Delete permanently · ${{ title: room.title }}`}
+                        title={gt`Delete permanently`}
                         onClick={() => confirmPurge(room)}
                       >
                         <Trash2Icon />
@@ -195,7 +195,7 @@ export function ArchivedThreadsPanel() {
           )
             return [];
           const project = room.global
-            ? gt`全局对话`
+            ? gt`Global chats`
             : company.projects.find((p) => p.id === room.projectId)?.title;
           return project ? [{ room, project }] : [];
         })

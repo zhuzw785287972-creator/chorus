@@ -61,12 +61,12 @@ export function ReviewPanel({
         <Button
           variant="ghost-muted"
           size="icon-sm"
-          aria-label={expanded ? gt`还原面板` : gt`最大化面板`}
+          aria-label={expanded ? gt`Restore panel` : gt`Maximize panel`}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? <Minimize2 /> : <Maximize2 />}
         </Button>
-        <Button variant="ghost-muted" size="icon-sm" aria-label={gt`关闭面板`} onClick={close}>
+        <Button variant="ghost-muted" size="icon-sm" aria-label={gt`Close panel`} onClick={close}>
           <X />
         </Button>
       </header>

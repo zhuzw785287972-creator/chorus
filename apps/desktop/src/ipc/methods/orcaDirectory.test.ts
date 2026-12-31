@@ -119,6 +119,8 @@ it.effect("handles missing and invalid sources without including their contents"
       const result = yield* readOrcaDirectory(home);
       assert.deepStrictEqual(result.profiles, []);
       assert.isString(result.error);
+      if (kind === "missing")
+        assert.equal(result.error, "Couldn’t find the default Orca bot profiles on this computer.");
       assert.notMatch(JSON.stringify(result), /never-return/);
     }
   }).pipe(Effect.provide(NodeServices.layer)),

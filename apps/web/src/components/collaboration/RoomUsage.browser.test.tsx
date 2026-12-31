@@ -49,7 +49,9 @@ it("loads only on demand, keeps earlier pages on failure and regroups without ex
       entries: [{ ...entry, id: "older", source: 22, person: "b", name: "评审", receipts: [] }],
       next: null,
     });
-  await using _screen = await render(<UsageControl room="root" global request={request} />);
+  await using _screen = await render(<UsageControl room="root" global request={request} />, {
+    locale: "zh",
+  });
   expect(request).not.toHaveBeenCalled();
   await button("用量统计").click();
   expect(request.mock.calls[0]?.[0]).toEqual({ room: "root", scope: "linked" });
@@ -108,19 +110,19 @@ it("isolates scope changes, aborts obsolete responses and keeps long details in 
   await using _screen = await render(
     <UsageControl room="project" global={false} request={request} />,
   );
-  await button("用量统计").click();
+  await button("Usage statistics").click();
   expect(request.mock.calls[0]?.[0]).toEqual({ room: "project", scope: "current" });
-  await select("统计范围", "所有会话");
+  await select("Usage scope", "All chats");
   expect(request.mock.calls[0]?.[1].aborted).toBe(true);
   expect(request.mock.calls[1]?.[0]).toEqual({ room: "project", scope: "all" });
   delayed.resolve({ entries: [{ ...entry, name: "过期数据" }], next: null });
-  await select("分组方式", "每轮详情");
+  await select("Group by", "Turn details");
   const dialog = page.getByRole("dialog");
   await expect.element(page.getByText(/x{180}/)).toBeVisible();
   expect(dialog.element().textContent).not.toContain("过期数据");
   expect(dialog.element().getBoundingClientRect().width).toBeLessThanOrEqual(window.innerWidth);
   expect(dialog.element().scrollWidth).toBeLessThanOrEqual(dialog.element().clientWidth);
-  await button("关闭").click();
+  await button("Close").click();
   await expect.element(dialog).not.toBeInTheDocument();
 });
 
@@ -130,14 +132,14 @@ it("allows only the all-rooms scope before the first message and reads fresh res
     .mockResolvedValueOnce({ entries: [], next: null })
     .mockResolvedValueOnce({ entries: [entry], next: null });
   await using _screen = await render(<UsageControl room="" global={false} request={request} />);
-  await button("用量统计").click();
-  await expect.element(page.getByText("暂无执行记录")).toBeVisible();
+  await button("Usage statistics").click();
+  await expect.element(page.getByText("No runs yet")).toBeVisible();
   expect(request.mock.calls[0]?.[0]).toEqual({ room: "", scope: "all" });
-  await page.getByRole("combobox", { name: "统计范围" }).click();
-  await expect.element(page.getByRole("option", { name: "所有会话" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Usage scope" }).click();
+  await expect.element(page.getByRole("option", { name: "All chats" })).toBeVisible();
   expect(page.getByRole("option").elements()).toHaveLength(1);
   await userEvent.keyboard("{Escape}");
-  await button("刷新用量").click();
+  await button("Refresh usage").click();
   await expect.element(page.getByText("开发", { exact: true })).toBeVisible();
   expect(request).toHaveBeenCalledTimes(2);
 });

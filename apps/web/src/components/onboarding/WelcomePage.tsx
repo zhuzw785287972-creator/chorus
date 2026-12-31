@@ -110,7 +110,7 @@ import {
   managedInstanceLocks,
   withProviderEnabled,
 } from "@t3tools/client-runtime/provider-instance-settings";
-import { getProviderSummary } from "@t3tools/client-runtime/provider-status";
+import { getProviderSummary, localProviderText } from "@t3tools/client-runtime/provider-status";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { useTelemetryLockedOffMessage } from "../settings/TelemetrySettings";
@@ -1439,7 +1439,7 @@ function AgentRow({
       : state === "attention"
         ? (provider.unavailableReason ??
           brokenMessage ??
-          provider.message ??
+          localProviderText(provider.instanceId, provider.message, messages) ??
           getProviderSummary(provider, messages).headline)
         : (brokenMessage ?? getProviderSummary(provider, messages).headline);
   return (

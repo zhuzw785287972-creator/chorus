@@ -136,7 +136,7 @@ export function useRoomComposer({
   let empty: string | null = null;
   if (trigger?.kind === "path" && searching) {
     loading = paths.isPending;
-    empty = paths.error ?? gt`未找到成员、文件或目录`;
+    empty = paths.error ?? gt`No matching members, files, or folders`;
     if (isPathSuggestionCurrent(paths.searchedTarget, trigger, environmentId, cwd)) {
       for (const entry of paths.entries) {
         items.push({
@@ -156,35 +156,35 @@ export function useRoomComposer({
   if (trigger?.kind === "skill" || trigger?.kind === "slash-command") {
     loading = workspace.scanning;
     const slash = trigger.kind === "slash-command";
-    empty = slash ? gt`未找到可用命令` : gt`当前 Agent 没有匹配的技能`;
+    empty = slash ? gt`No commands available` : gt`No matching skills for this Agent`;
     const commands: Extract<ComposerCommandItem, { type: "slash-command" | "skill" }>[] = [
       {
         type: "slash-command",
         id: "slash:model",
         command: "model",
         label: "/model",
-        description: gt`切换会话模型`,
+        description: gt`Change chat model`,
       },
       {
         type: "slash-command",
         id: "slash:new",
         command: "new",
         label: "/new",
-        description: global ? gt`新建全局对话` : gt`在当前项目新建会话`,
+        description: global ? gt`New global chat` : gt`Start a new chat in this project`,
       },
       {
         type: "slash-command",
         id: "slash:search",
         command: "search",
         label: "/search",
-        description: gt`搜索会话和消息`,
+        description: gt`Search chats and messages`,
       },
       {
         type: "slash-command",
         id: "slash:skills",
         command: "skills",
         label: "/skills",
-        description: gt`选择当前 Agent 的技能`,
+        description: gt`Choose a skill for this Agent`,
       },
     ];
     if (provider) {

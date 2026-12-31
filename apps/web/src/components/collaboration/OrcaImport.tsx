@@ -46,12 +46,12 @@ export function OrcaImport({
       row.problem ??
       (supervisor
         ? manager.soul === row.soul
-          ? gt`SOUL 相同`
+          ? gt`Identical SOUL`
           : null
         : person?.id === row.id
-          ? gt`已导入`
+          ? gt`Imported`
           : person
-            ? gt`重名，跳过`
+            ? gt`Duplicate name · Skipped`
             : null);
     const provider = entries.find(
       (entry) =>
@@ -85,16 +85,16 @@ export function OrcaImport({
     const note =
       issue ??
       (supervisor
-        ? gt`仅更新助理 SOUL`
+        ? gt`Update assistant SOUL only`
         : model === undefined
           ? !row.model
-            ? gt`原档案未选模型`
+            ? gt`No model selected in the original profile`
             : checking
-              ? gt`正在检查模型…`
-              : gt`模型未匹配`
+              ? gt`Checking models…`
+              : gt`No matching model`
           : model
             ? agentName(model) + " · " + modelName(model)
-            : gt`跟随助理`);
+            : gt`Follow assistant`);
     return { row, supervisor, model, issue, note, ready, selected, checking };
   };
   const rows = source.profiles.map(mapping);
@@ -125,19 +125,19 @@ export function OrcaImport({
   if (source.error || !active)
     return (
       <div className="p-6" role="alert">
-        {source.error ?? gt`没有可导入的 Agent`}
+        {source.error ?? gt`No Agents available to import`}
       </div>
     );
   const { row, supervisor, model, note, issue } = active;
   return (
     <>
       <div className="border-b px-5 py-3 text-xs leading-5 text-muted-foreground">
-        {gt`仅预览本机档案。不会迁移账号、授权、对话或正在进行的工作。未填写岗位时沿用 Agent 名称。`}
+        {gt`Preview local profiles only. Accounts, permissions, chats, and active work won’t be transferred. If a role is blank, the Agent’s name will be used.`}
       </div>
       <div className="grid grid-cols-[minmax(235px,38%)_minmax(0,1fr)] max-sm:grid-cols-1">
         <div className="flex h-[min(54vh,505px)] flex-col gap-1 overflow-auto border-r bg-muted/20 p-3 max-sm:h-48">
           <div className="mb-1 flex items-center justify-between px-2 text-xs">
-            <strong>{gt`本机档案 · ${{ count: rows.length }}`}</strong>
+            <strong>{gt`Local profiles · ${{ count: rows.length }}`}</strong>
             <InlineButton
               disabled={busy || !eligible.length}
               onClick={() => {
@@ -149,7 +149,7 @@ export function OrcaImport({
                 }));
               }}
             >
-              {allSelected ? gt`取消全选` : gt`全选可导入的 Agent`}
+              {allSelected ? gt`Deselect all` : gt`Select all importable Agents`}
             </InlineButton>
           </div>
           {rows.map((x) => (
@@ -158,7 +158,7 @@ export function OrcaImport({
               className={`flex items-center gap-2 rounded-lg px-2 ${focus === x.row.id ? "bg-accent" : "hover:bg-muted/70"}`}
             >
               <Checkbox
-                aria-label={gt`导入 ${{ name: x.row.name }}`}
+                aria-label={gt`Import ${{ name: x.row.name }}`}
                 checked={x.selected}
                 disabled={!x.ready || busy}
                 onCheckedChange={(v) => {
@@ -173,7 +173,7 @@ export function OrcaImport({
                 <span className="flex items-baseline justify-between gap-1">
                   <span className="truncate font-medium">{x.row.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {x.supervisor ? gt`助理` : (x.row.department ?? gt`未打标签`)}
+                    {x.supervisor ? gt`Assistant` : (x.row.department ?? gt`Untagged`)}
                   </span>
                 </span>
                 <span
@@ -193,23 +193,24 @@ export function OrcaImport({
             <strong>{row.name}</strong>
             <span className={s.sm}>
               {!supervisor && row.name !== row.role ? row.role + " · " : ""}
-              {supervisor ? gt`助理` : (row.department ?? gt`未打标签`)}
+              {supervisor ? gt`Assistant` : (row.department ?? gt`Untagged`)}
             </span>
           </div>
           <div className="grid gap-1.5 text-xs text-muted-foreground">
             <div>
-              {gt`原配置`}　{row.agent} · {row.model ?? gt`未指定`}
+              {gt`Original settings`}　{row.agent} · {row.model ?? gt`Not specified`}
             </div>
             {issue ? (
               <div>{issue}</div>
             ) : supervisor ? (
               <>
                 <div>
-                  {gt`保留现有助理`}　{agentName(manager.model!)} · {modelName(manager.model!)}
+                  {gt`Keep current assistant`}　{agentName(manager.model!)} ·{" "}
+                  {modelName(manager.model!)}
                 </div>
-                <span className="text-warning-foreground">{gt`勾选助理将替换现有 SOUL。原版本可在历史中恢复，不会新增助理。`}</span>
+                <span className="text-warning-foreground">{gt`Selecting the assistant replaces its SOUL. You can restore the previous version from history. No new assistant will be created.`}</span>
                 <details>
-                  <summary className="cursor-pointer">{gt`对照当前 SOUL`}</summary>
+                  <summary className="cursor-pointer">{gt`Compare with current SOUL`}</summary>
                   <div className="max-h-36 overflow-auto py-2 whitespace-pre-wrap select-text">
                     {manager.soul}
                   </div>
@@ -218,7 +219,7 @@ export function OrcaImport({
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2">
-                  {gt`导入后`}
+                  {gt`After import`}
                   <AgentModel
                     value={model ?? null}
                     inherit={manager.model!}
@@ -228,18 +229,18 @@ export function OrcaImport({
                   <InlineButton
                     disabled={busy}
                     onClick={() => change(row.id, { model: null })}
-                  >{gt`跟随助理`}</InlineButton>
+                  >{gt`Follow assistant`}</InlineButton>
                 </div>
                 <span>
                   {model === undefined && (!active.checking || !row.model)
-                    ? gt`旧模型无法自动映射，请选用可用模型或明确选择跟随助理。`
+                    ? gt`The original model couldn’t be matched. Choose an available model or select “Follow assistant”.`
                     : note}
                 </span>
-                <span>{gt`这里配置日常模型。工作会话默认跟随助理，可在Agent 管理中单独调整。`}</span>
+                <span>{gt`Choose the model for direct chats here. Work sessions follow the assistant by default. You can change this in Manage Agents.`}</span>
               </>
             )}
           </div>
-          <strong className="text-xs">{gt`原 SOUL · ${{ count: row.soul.length }} 字`}</strong>
+          <strong className="text-xs">{gt`Original SOUL · Characters: ${{ count: row.soul.length }}`}</strong>
           <div className="min-h-28 flex-1 overflow-auto rounded-lg border bg-muted/20 p-3 text-xs leading-5 whitespace-pre-wrap select-text">
             {row.soul || row.problem}
           </div>
@@ -247,15 +248,15 @@ export function OrcaImport({
       </div>
       <div className={s.foot}>
         <span data-left="" className="self-center text-xs text-muted-foreground">
-          {gt`新增 ${{ people: staff.length }} 个 Agent、${{ dept: departments.size }} 个标签`}
-          {lead ? " · " + gt`替换助理 SOUL` : ""}
+          {gt`New Agents: ${{ people: staff.length }} · New tags: ${{ dept: departments.size }}`}
+          {lead ? " · " + gt`Replace assistant SOUL` : ""}
         </span>
-        <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>{gt`取消`}</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>{gt`Cancel`}</Button>
         <Button
           size="sm"
           disabled={busy || !count}
           onClick={confirm}
-        >{gt`确认导入（${{ count }}）`}</Button>
+        >{gt`Confirm import (${{ count }})`}</Button>
       </div>
     </>
   );

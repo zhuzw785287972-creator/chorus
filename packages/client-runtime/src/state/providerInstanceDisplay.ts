@@ -1,3 +1,4 @@
+import { localGrokId } from "@t3tools/contracts/collaboration";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import {
   defaultInstanceIdForDriver,
@@ -14,12 +15,25 @@ function humanizeSlug(slug: string): string {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+export function providerDisplayName({
+  instanceId,
+  displayName,
+}: Pick<ServerProvider, "instanceId" | "displayName">) {
+  return instanceId === localGrokId && displayName === "Grok Build · 本机"
+    ? "Grok Build"
+    : displayName;
+}
+
 export function resolveProviderInstanceDisplayName(
   snapshot: Pick<ServerProvider, "instanceId" | "driver" | "displayName">,
 ): string {
-  const trimmedSnapshotName = snapshot.displayName?.trim();
+  const trimmedSnapshotName = providerDisplayName(snapshot)?.trim();
   const kindLabel = PROVIDER_DISPLAY_NAMES[snapshot.driver] ?? humanizeSlug(snapshot.driver);
-  if (trimmedSnapshotName && trimmedSnapshotName !== kindLabel) return trimmedSnapshotName;
+  if (
+    trimmedSnapshotName &&
+    (snapshot.instanceId === localGrokId || trimmedSnapshotName !== kindLabel)
+  )
+    return trimmedSnapshotName;
   if (snapshot.instanceId !== defaultInstanceIdForDriver(snapshot.driver)) {
     const humanized = humanizeSlug(snapshot.instanceId);
     if (humanized.length > 0) return humanized;

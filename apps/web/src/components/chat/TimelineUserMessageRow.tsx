@@ -754,7 +754,7 @@ function UserTimelineRow({
   const ownerAuthor =
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
   const author = job
-    ? (job.name ?? gt`我`)
+    ? (job.name ?? gt`Me`)
     : userMessage.attribution === "t3code"
       ? "T3 Code"
       : ownerAuthor;
@@ -1215,10 +1215,10 @@ function UserTimelineRow({
               aria-expanded={original}
               onClick={() => setOriginal(!original)}
             >
-              {original ? gt`收起原文` : gt`查看原始请求`}
+              {original ? gt`Hide original` : gt`View original request`}
             </button>
           )}
-          {job.sender ?? <span className="text-sm font-medium">{gt`我`}</span>}
+          {job.sender ?? <span className="text-sm font-medium">{gt`Me`}</span>}
         </div>
       ) : userMessage.attribution === "t3code" ? (
         <p
@@ -1682,7 +1682,7 @@ function WorkStartTime({ at }: { at: string }) {
   return (
     <time className="mb-5 w-full text-center text-xs text-muted-foreground" dateTime={at}>
       {new Date(at).toDateString() === now.toDateString() && (
-        <span className="mr-3">{gt`今天`}</span>
+        <span className="mr-3">{gt`Today`}</span>
       )}
       {formatDayAwareTimestamp(at, timestampFormat, now.getTime(), undefined, messages)}
     </time>

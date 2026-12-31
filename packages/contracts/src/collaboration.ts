@@ -314,6 +314,11 @@ export type MessageAttachment = Exclude<(typeof messageFiles.Type)[number], stri
 export const MAX_SNAPSHOT_FILE_BYTES = 2 * 1024 * 1024;
 export function briefAttachmentError(
   file: Pick<MessageAttachment, "name" | "type" | "mimeType" | "sizeBytes">,
+  errors = {
+    unsupported:
+      "当前收件人仅支持 UTF-8 小文本附件（如 TXT、MD、JSON），请移除图片或其他格式，或切换 Agent。",
+    tooLarge: "文件超过 2 MiB 的快照上限，请缩小文件。",
+  },
 ) {
   if (
     file.type !== "file" ||
@@ -321,8 +326,8 @@ export function briefAttachmentError(
     /[\\/\x00-\x1f:]/.test(file.name) ||
     !/\.(?:txt|md|markdown|json|jsonl|csv|tsv|yaml|yml|xml|toml|log)$/i.test(file.name)
   )
-    return "当前收件人仅支持 UTF-8 小文本附件（如 TXT、MD、JSON），请移除图片或其他格式，或切换 Agent。";
-  if (file.sizeBytes > MAX_SNAPSHOT_FILE_BYTES) return "文件超过 2 MiB 的快照上限，请缩小文件。";
+    return errors.unsupported;
+  if (file.sizeBytes > MAX_SNAPSHOT_FILE_BYTES) return errors.tooLarge;
   return null;
 }
 export function briefSnapshotText(
@@ -664,6 +669,7 @@ export const CollaborationState = Schema.Struct({
       group: Schema.optionalKey(Schema.NullOr(Schema.String)),
       snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.String)),
       empty: Schema.optionalKey(Schema.Boolean),
+      defaultTitle: Schema.optionalKey(Schema.Boolean),
       done: Schema.optionalKey(Schema.Boolean),
       title: Schema.String,
       model: Schema.NullOr(ModelSelection),

@@ -1,7 +1,11 @@
+import { localProviderText } from "@t3tools/client-runtime/provider-status";
 import { isChorus, mobileProduct } from "../../lib/mobileBranding";
 import { providerUpdateCheckFailed } from "@t3tools/client-runtime/provider-update";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
+import {
+  isProviderCheckPending,
+  providerDisplayName,
+} from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   refusedUpdateReason,
   serverUpdateFailureText,
@@ -441,7 +445,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                               size={18}
                             />
                             <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
-                              {provider.displayName ?? provider.driver}
+                              {providerDisplayName(provider) ?? provider.driver}
                             </Text>
                           </View>
                           <Text className="text-sm text-foreground-muted">
@@ -499,7 +503,8 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                           ) : null}
                           {provider.unavailableReason || provider.message ? (
                             <Text selectable className="text-sm text-foreground-muted">
-                              {provider.unavailableReason ?? provider.message}
+                              {provider.unavailableReason ??
+                                localProviderText(provider.instanceId, provider.message, messages)}
                             </Text>
                           ) : null}
                           {provider.versionAdvisory?.status === "behind_latest" &&
@@ -512,7 +517,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                         {canUpdateEnvironmentProvider(provider) ? (
                           <SettingsActionRow
                             icon="arrow.up.circle"
-                            label={gt`Update ${{ provider: provider.displayName ?? provider.driver }}`}
+                            label={gt`Update ${{ provider: providerDisplayName(provider) ?? provider.driver }}`}
                             disabled={
                               providerUpdateBlocked ||
                               updatingProviders.has(provider.instanceId) ||

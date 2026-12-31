@@ -1,10 +1,13 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { CollaborationState, Profile } from "@t3tools/contracts/collaboration";
 import { parseMarkdownWithMath } from "@t3tools/shared/markdownMath";
+import { mSource } from "gt-i18n";
 import { expect, it, vi } from "vite-plus/test";
 import type { EnvironmentProject } from "./state/models.ts";
 import {
   chatMembers,
+  chatSystemNotice,
+  routedChatMessage,
   createChatDraftSync,
   planExamples,
   parseDeliveryRows,
@@ -232,13 +235,34 @@ it("includes the assistant once and only the current chat's known agents, respec
   expect(defaultFace({ ...developer, avatar: 8 })).toBe(8);
 });
 
+it("localizes generated chat notices without changing names or unrecognized text", () => {
+  const notice = (body: string) => chatSystemNotice(body, mSource);
+  expect(notice("小七 邀请 Java 后端 加入群聊")).toEqual({
+    invited: "Java 后端",
+    text: "小七 invited Java 后端 to the group chat",
+  });
+  expect(notice("你邀请 QA 加入群聊").text).toBe("You invited QA to the group chat");
+  expect(notice("你将 QA 移出群聊").text).toBe("You removed QA from the group chat");
+  expect(notice("你更新了 QA 的资料范围，下次使用新会话。").text).toContain(
+    "updated access for QA",
+  );
+  expect(notice("保留原文").text).toBe("保留原文");
+  expect(routedChatMessage("已新建项目会话「a / 运费」并转交需求。", mSource)).toBe(
+    "Created project chat “a / 运费” and forwarded your request.",
+  );
+  expect(routedChatMessage("已将补充要求转交原会话「a / 运费」。", mSource)).toBe(
+    "Forwarded your follow-up to “a / 运费”.",
+  );
+  expect(routedChatMessage("项目原文", mSource)).toBe("项目原文");
+});
+
 it("preflights text snapshots before either client uploads the files", async () => {
   const files = [{ name: "price.json" }];
   const check = (bytes: Uint8Array) => validateChatSnapshotFiles(files, "A", async () => bytes);
   expect(await check(new TextEncoder().encode("运费"))).toBeNull();
   expect(await check(Uint8Array.of(0xff))).toContain("UTF-8");
   expect(await check(Uint8Array.of(65, 0, 66))).toContain("UTF-8");
-  expect(await check(new Uint8Array(2097152).fill(97))).toContain("超出");
+  expect(await check(new Uint8Array(2097152).fill(97))).toContain("input limit");
 });
 
 it("only raises new public chat alerts, once after a batch settles, never on hydration or undo", () => {

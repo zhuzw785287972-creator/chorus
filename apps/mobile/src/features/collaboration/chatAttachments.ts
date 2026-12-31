@@ -1,9 +1,12 @@
-import { validateChatSnapshotFiles } from "@t3tools/client-runtime/collaboration-chat";
+import {
+  chatSnapshotFileError,
+  validateChatSnapshotFiles,
+} from "@t3tools/client-runtime/collaboration-chat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { getProviderAttachmentLimitError } from "@t3tools/contracts/chatAttachment";
-import { briefAttachmentError, type MessageAttachment } from "@t3tools/contracts/collaboration";
+import type { MessageAttachment } from "@t3tools/contracts/collaboration";
 import * as Effect from "effect/Effect";
-import type { useGT } from "gt-react-native";
+import { getMessages, type M, msg } from "gt-react-native";
 import {
   convertPastedFilesToAttachments,
   convertPastedImagesToAttachments,
@@ -56,14 +59,14 @@ export async function pickChatFiles(
 export function chatFileError(
   files: readonly DraftComposerAttachment[],
   textOnly: boolean,
-  gt: ReturnType<typeof useGT>,
+  resolve: M,
 ) {
   if (files.length > 12 || files.some((f) => f.name.length > 255))
-    return gt`Attach up to 12 files with names of 255 characters or less.`;
-  return (
-    getProviderAttachmentLimitError(files) ??
-    (textOnly ? files.map(briefAttachmentError).find(Boolean) : undefined)
-  );
+    return resolve(msg("Attach up to 12 files with names of 255 characters or less."));
+  const limit = getProviderAttachmentLimitError(files);
+  if (limit || !textOnly) return limit;
+  const error = files.map(chatSnapshotFileError).find(Boolean);
+  return error ? resolve(error) : undefined;
 }
 
 export async function sendChatFiles(
@@ -79,7 +82,7 @@ export async function sendChatFiles(
     const invalid = await validateChatSnapshotFiles(files, prompt, (f) =>
       new File(f.fileUri!).bytes(),
     );
-    if (invalid) throw new Error(invalid);
+    if (invalid) throw new Error((await getMessages())(invalid));
   }
   const result = await Effect.runPromise(
     prepareTurnAttachments({

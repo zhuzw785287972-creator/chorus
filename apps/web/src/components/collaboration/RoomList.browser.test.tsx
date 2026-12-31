@@ -61,16 +61,22 @@ function fixture(list = rooms, room = "one", globalDraft = false) {
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
 
-it("marks a new global draft without creating a room or exposing saved room actions", async () => {
-  const { sidebar, send, select } = fixture([], "");
-  await using _screen = await render(sidebar);
-  const draft = page.getByText("新对话", { exact: true });
-  await expect.element(draft).toBeVisible();
-  expect(draft.element().closest('[aria-current="page"]')).not.toBeNull();
-  await expect.element(button("会话操作 · 新对话")).not.toBeInTheDocument();
-  expect(send).not.toHaveBeenCalled();
-  expect(select).not.toHaveBeenCalled();
-});
+it.each([
+  ["en", "New chat", "Chat actions · New chat"],
+  ["zh", "新对话", "会话操作 · 新对话"],
+])(
+  "marks a %s global draft without creating a room or exposing saved room actions",
+  async (locale, title, actions) => {
+    const { sidebar, send, select } = fixture([], "");
+    await using _screen = await render(sidebar, { locale });
+    const draft = page.getByText(title, { exact: true });
+    await expect.element(draft).toBeVisible();
+    expect(draft.element().closest('[aria-current="page"]')).not.toBeNull();
+    await expect.element(button(actions)).not.toBeInTheDocument();
+    expect(send).not.toHaveBeenCalled();
+    expect(select).not.toHaveBeenCalled();
+  },
+);
 
 it("uses a draft context menu for right click and keyboard and confirms discard without organizing chats", async () => {
   const { sidebar, send, select, action } = fixture(rooms, "one", true);
@@ -79,7 +85,7 @@ it("uses a draft context menu for right click and keyboard and confirms discard 
     .mockResolvedValueOnce(false)
     .mockResolvedValueOnce(true);
   try {
-    await using _screen = await render(sidebar);
+    await using _screen = await render(sidebar, { locale: "zh" });
     const draft = button("新对话");
     await draft.click({ button: "right" });
     await item("继续编辑").click();
@@ -99,7 +105,7 @@ it("uses a draft context menu for right click and keyboard and confirms discard 
 
 it("can reopen an empty global draft from another room without sending a command", async () => {
   const { sidebar, send, select } = fixture(rooms, "one", true);
-  await using _screen = await render(sidebar);
+  await using _screen = await render(sidebar, { locale: "zh" });
   await expect.element(button("第一条对话")).toHaveAttribute("aria-current", "page");
   await button("新对话").click();
   expect(select).toHaveBeenCalledWith("");
@@ -121,7 +127,7 @@ it("offers one entry per pending plan and jumps to the linked global message or 
       ],
     },
   ]);
-  await using _screen = await render(sidebar);
+  await using _screen = await render(sidebar, { locale: "zh" });
   await button("待我确认 (2)").click();
   await page.getByRole("menuitem", { name: /运费/ }).click();
   expect(select).toHaveBeenLastCalledWith("one", 21);
@@ -132,7 +138,7 @@ it("offers one entry per pending plan and jumps to the linked global message or 
 
 it("opens the same native action menu from the row, its button and the keyboard", async () => {
   const { sidebar, send } = fixture();
-  await using _screen = await render(sidebar);
+  await using _screen = await render(sidebar, { locale: "zh" });
   await button("第一条对话").click({ button: "right" });
   await item("重命名…").click();
   await page.getByRole("textbox", { name: "会话名称" }).fill("新名称");
@@ -159,7 +165,7 @@ it("opens the same native action menu from the row, its button and the keyboard"
 
 it("keeps deletion cancelable, restores a deleted room and limits cleanup to rooms with no draft", async () => {
   const { sidebar, send, select } = fixture();
-  await using _screen = await render(sidebar);
+  await using _screen = await render(sidebar, { locale: "zh" });
   await button("会话操作 · 第一条对话").click();
   await item("移至回收站…").click();
   await button("取消").click();
@@ -200,6 +206,7 @@ it("requires a separate confirmation for both single and batch permanent deletio
           )}
         />
       </div>,
+      { locale: "zh" },
     );
     await button("管理会话").click();
     await item("回收站 (2)").click();
@@ -231,7 +238,7 @@ it("requires a separate confirmation for both single and batch permanent deletio
 
 it("keeps archived and deleted rooms out of batch operations", async () => {
   const { sidebar, send } = fixture();
-  await using _screen = await render(sidebar);
+  await using _screen = await render(sidebar, { locale: "zh" });
   await button("管理会话").click();
   await item("多选会话").click();
   await page.getByRole("checkbox", { name: "全选" }).click();
@@ -258,7 +265,7 @@ it("honors archive, unpin and trash preferences without skipping the empty-room 
   });
   try {
     const { sidebar, send } = fixture([{ ...base, pinned: true }, rooms[4]!]);
-    await using _screen = await render(sidebar);
+    await using _screen = await render(sidebar, { locale: "zh" });
     for (const action of ["取消置顶", "归档"]) {
       await button("会话操作 · 第一条对话").click();
       await item(action).click();
@@ -294,7 +301,7 @@ it("orders by creation when requested and shows the selected branch in a custom 
       { ...base, creationOrder: 1, branch: "feat/a" },
       { ...rooms[1]!, creationOrder: 2, branch: "feat/b" },
     ]);
-    await using _screen = await render(sidebar);
+    await using _screen = await render(sidebar, { locale: "zh" });
     expect(button("第一条对话").element().textContent).toContain("feat/a");
     const first = button("第一条对话").element();
     expect(

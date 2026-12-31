@@ -1,11 +1,14 @@
-import { validateChatSnapshotFiles } from "@t3tools/client-runtime/collaboration-chat";
+import {
+  chatSnapshotFileError,
+  validateChatSnapshotFiles,
+} from "@t3tools/client-runtime/collaboration-chat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   getProviderAttachmentLimitError,
 } from "@t3tools/contracts/chatAttachment";
-import { briefAttachmentError, type MessageAttachment } from "@t3tools/contracts/collaboration";
-import { getMessages, msg, type useGT } from "gt-react";
+import type { MessageAttachment } from "@t3tools/contracts/collaboration";
+import { getMessages, type M, msg } from "gt-react";
 import type { ComposerImageAttachment, ComposerFileAttachment } from "../../composerDraftStore";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
 import { prepareImageForAttachment } from "../../lib/imageCompression";
@@ -30,7 +33,7 @@ import {
 } from "../chat/composerAttachmentFiles";
 
 export function briefFileError(file: File) {
-  return briefAttachmentError({
+  return chatSnapshotFileError({
     type: classifyComposerAttachmentFile(file) === "file" ? "file" : "image",
     name: file.name,
     mimeType: file.type,
@@ -39,9 +42,10 @@ export function briefFileError(file: File) {
 }
 
 export async function validateBriefAttachments(files: readonly File[], prompt: string) {
-  const invalid = files.map(briefFileError).find(Boolean);
-  if (invalid) return invalid;
-  return validateChatSnapshotFiles(files, prompt, (file) => file.arrayBuffer());
+  const error =
+    files.map(briefFileError).find(Boolean) ??
+    (await validateChatSnapshotFiles(files, prompt, (file) => file.arrayBuffer()));
+  return error ? (await getMessages())(error) : null;
 }
 
 export async function withMessageAttachments(
@@ -68,7 +72,7 @@ export async function withMessageAttachments(
       const result = await prepareImageForAttachment(file, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
         resize: readResizeImageAttachments(),
       });
-      if (!result.ok) return fail(m(msg("图片处理失败，请检查图片格式或大小。")));
+      if (!result.ok) return fail(m(msg("Couldn’t process the image. Check its format or size.")));
       const image = result.file;
       prepared.push({
         type: "image",
@@ -104,12 +108,12 @@ export async function withMessageAttachments(
         const state = readAttachmentUpload(item.id);
         if (state?.status === "failed") return fail(attachmentUploadFailureText(state, m));
       }
-      return fail(m(msg("附件上传失败，草稿已保留。")));
+      return fail(m(msg("Attachment upload failed. Your draft was saved.")));
     }
     const attachments = uploaded.filter(
       (f): f is MessageAttachment => f.type === "image" || f.type === "file",
     );
-    if (attachments.length !== files.length) return fail(m(msg("附件类型不受支持。")));
+    if (attachments.length !== files.length) return fail(m(msg("Unsupported attachment type.")));
     await send(attachments);
   } finally {
     // 服务器已将成功发送的附件复制到会话。失败时保留原始 File，重试时重新上传。
@@ -118,7 +122,7 @@ export async function withMessageAttachments(
 }
 
 export function roomFilePicker(
-  gt: ReturnType<typeof useGT>,
+  resolve: M,
   selected: readonly File[],
   briefRecipient: boolean,
   save: (files: readonly File[]) => void,
@@ -128,14 +132,23 @@ export function roomFilePicker(
     const next = [...selected];
     for (const file of files) {
       if (next.includes(file)) continue;
-      if (!file.size) return setFailure(gt`不能上传空文件或文件夹，请选择文件。`);
+      if (!file.size)
+        return setFailure(
+          resolve(msg("Empty files and folders can’t be uploaded. Choose a nonempty file.")),
+        );
       const kind = classifyComposerAttachmentFile(file);
-      if (kind === "unsupported-image") return setFailure(gt`图片格式不受支持，请转换格式后再试。`);
+      if (kind === "unsupported-image")
+        return setFailure(
+          resolve(msg("Unsupported image format. Convert the image and try again.")),
+        );
       next.push(kind === "image" ? normalizeComposerImageFileMimeType(file) : file);
     }
     if (next.length > 12 || next.some((f) => f.name.length > 255))
-      return setFailure(gt`每次最多 12 个文件，文件名不超过 255 字符。`);
-    setFailure(briefRecipient ? (next.map(briefFileError).find(Boolean) ?? "") : "");
+      return setFailure(
+        resolve(msg("Choose up to 12 files at a time. File names can’t exceed 255 characters.")),
+      );
+    const error = briefRecipient && next.map(briefFileError).find(Boolean);
+    setFailure(error ? resolve(error) : "");
     save(next);
   };
 }

@@ -1,3 +1,4 @@
+import { localGrokId } from "@t3tools/contracts/collaboration";
 import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 import { mSource, msg, type M } from "gt-i18n";
 
@@ -68,6 +69,80 @@ export function providerStatusTone(
   }
 }
 
+const grokEfforts = new Map([
+  ["关闭", msg("Off")],
+  ["低", msg("Low")],
+  ["中", msg("Medium")],
+  ["高", msg("High")],
+  ["超高", msg("Extra high")],
+  ["最高", msg("Maximum")],
+]);
+
+export function grokEffortLabel(label: string, resolve: M) {
+  const copy = grokEfforts.get(label);
+  return copy ? resolve(copy) : label;
+}
+
+// Only translate built-in notices. Keep custom names, model IDs and CLI diagnostics intact.
+export function localProviderText(instanceId: string, text: string | undefined, resolve: M) {
+  if (!text) return text;
+  if (instanceId === localGrokId) {
+    switch (text) {
+      case "本机 Grok Build 已停用。":
+        return resolve(msg("Local Grok Build is disabled."));
+      case "正在检测本机 Grok Build。":
+        return resolve(msg("Checking for Grok Build on this computer."));
+      case "沿用本机 Grok 配置。协作会话可按授权只读项目，可停止，补充消息顺序执行。":
+        return resolve(
+          msg(
+            "Uses local Grok settings. Group chats can read authorized projects. You can stop a run. Follow-ups run in order.",
+          ),
+        );
+      case "未找到本机 Grok CLI 或可用的回环模型配置。":
+        return resolve(msg("No local Grok CLI or usable loopback model configuration found."));
+    }
+    const notice =
+      /^(?:推理强度固定为 ([^。]+)。)?协作会话使用本机 Grok 配置。可按授权只读项目，附件限文本，补充要求排在下一轮。$/u.exec(
+        text,
+      );
+    if (notice) {
+      const details = resolve(
+        msg(
+          "Group chats use local Grok settings with read-only access to authorized projects. Attachments must be text. Follow-ups wait for the next turn.",
+        ),
+      );
+      return notice[1]
+        ? resolve(
+            msg`Reasoning effort is fixed at ${{ effort: grokEffortLabel(notice[1], resolve) }}. ${{ details }}`,
+          )
+        : details;
+    }
+  }
+  if (instanceId === "omp-local") {
+    switch (text) {
+      case "请在本机 OMP 完成登录后刷新。":
+        return resolve(msg("Sign in to OMP on this computer, then refresh."));
+      case "沿用本机 OMP 配置，可按授权只读项目，附件限文本。":
+        return resolve(
+          msg(
+            "Uses local OMP settings with read-only access to authorized projects. Attachments must be text.",
+          ),
+        );
+      case "沿用本机 OMP 配置，限文字与指定文件。":
+        return resolve(msg("Uses local OMP settings. Only text and selected files are supported."));
+      case "已找到 OMP，未检测到可隔离使用的本机模型。请检查 Bun 版本与本机模型配置。":
+        return resolve(
+          msg(
+            "OMP is installed, but no local model can run in isolation. Check your Bun version and local model settings.",
+          ),
+        );
+      case "未检测到 OMP。":
+        return resolve(msg("OMP was not detected."));
+    }
+  }
+  return text;
+}
+
 export function getProviderSummary(provider: ServerProvider | undefined, resolve: M = mSource) {
   if (!provider) {
     return {
@@ -77,10 +152,11 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
       ),
     };
   }
+  const message = localProviderText(provider.instanceId, provider.message, resolve);
   if (provider.enabled && !isProviderAvailable(provider)) {
     return {
       headline: resolve(msg({ context: "provider status" })`Unavailable`),
-      detail: provider.unavailableReason ?? provider.message ?? null,
+      detail: provider.unavailableReason ?? message ?? null,
     };
   }
   // Off on the device, but on for the selected project: nothing has checked it.
@@ -90,7 +166,7 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
   if (!provider.enabled) {
     return {
       headline: resolve(msg({ context: "setting state" })`Off`),
-      detail: provider.message ?? resolve(msg("Turn this provider on to use it in new threads.")),
+      detail: message ?? resolve(msg("Turn this provider on to use it in new threads.")),
     };
   }
   // An ACP agent that is not prepared reports the same fields as one still being checked.
@@ -101,13 +177,13 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
   ) {
     return {
       headline: resolve(msg("Checking provider status")),
-      detail: provider.message ?? null,
+      detail: message ?? null,
     };
   }
   if (!provider.installed) {
     return {
       headline: resolve(msg("Not installed")),
-      detail: provider.message ?? resolve(msg("This provider's command-line tool wasn't found.")),
+      detail: message ?? resolve(msg("This provider's command-line tool wasn't found.")),
     };
   }
   if (provider.auth.status === "unauthenticated") {
@@ -116,27 +192,27 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
       headline: authLabel
         ? resolve(msg`Not signed in · ${{ method: authLabel }}`)
         : resolve(msg("Not signed in")),
-      detail: provider.message ?? null,
+      detail: message ?? null,
     };
   }
   if (isAntigravitySignInUnchecked(provider)) {
     return {
       headline: resolve(msg("Sign-in not checked")),
-      detail: provider.message ?? null,
+      detail: message ?? null,
     };
   }
   if (provider.status === "warning") {
     return {
       headline: resolve(msg("Needs attention")),
       detail:
-        provider.message ??
+        message ??
         resolve(msg("The provider is installed, but the server could not fully verify it.")),
     };
   }
   if (provider.status === "error") {
     return {
       headline: resolve(msg({ context: "provider status" })`Unavailable`),
-      detail: provider.message ?? resolve(msg("The provider failed its startup checks.")),
+      detail: message ?? resolve(msg("The provider failed its startup checks.")),
     };
   }
   if (provider.auth.status === "authenticated") {
@@ -145,13 +221,13 @@ export function getProviderSummary(provider: ServerProvider | undefined, resolve
       headline: authLabel
         ? resolve(msg`Signed in · ${{ method: authLabel }}`)
         : resolve(msg("Signed in")),
-      detail: provider.message ?? null,
+      detail: message ?? null,
       account: authLabel,
     };
   }
   return {
     headline: resolve(msg({ context: "a provider that can be used" })`Ready`),
-    detail: provider.message ?? null,
+    detail: message ?? null,
   };
 }
 

@@ -22,6 +22,7 @@ import {
   type CollaborationState,
   type Profile,
 } from "@t3tools/contracts/collaboration";
+import { localizeChatTitles } from "@t3tools/client-runtime/collaboration-chat";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
@@ -149,9 +150,9 @@ export function Branch({
           <span className={s.cut + " " + s.fill}>
             {data?.isRepo === false || error
               ? room.worktreePath
-                ? gt`工作树不可用`
-                : gt`项目目录`
-              : ((data ? data.refName : room.branch) ?? gt`当前工作树`)}
+                ? gt`Worktree unavailable`
+                : gt`Project directory`
+              : ((data ? data.refName : room.branch) ?? gt`Current worktree`)}
           </span>
         }
       />
@@ -218,7 +219,8 @@ function useCompanyState(enabled: boolean, conversation: Conversation) {
       : null,
     messages,
   );
-  const data = live ?? page?.previous ?? null;
+  const snapshot = live ?? page?.previous;
+  const data = snapshot ? localizeChatTitles(snapshot, messages) : null;
   const publish = useAtomSet(roomNotificationFeed);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reuse the authorized sidebar feed, including while navigating native threads.
   useEffect(() => {
@@ -239,8 +241,13 @@ function useCompanyState(enabled: boolean, conversation: Conversation) {
   const needsSetup = allowed && operate && conversation !== undefined && data?.needsSetup;
   const loadingEarlier = !!page && !live && !error;
   const loadEarlier = (seq?: number) => {
-    const first = data?.messages[0]?.seq;
-    if (!first || !data?.hasOlderMessages || loadingEarlier || (seq !== undefined && seq >= first))
+    const first = snapshot?.messages[0]?.seq;
+    if (
+      !first ||
+      !snapshot?.hasOlderMessages ||
+      loadingEarlier ||
+      (seq !== undefined && seq >= first)
+    )
       return;
     if (error) {
       refresh();
@@ -249,7 +256,7 @@ function useCompanyState(enabled: boolean, conversation: Conversation) {
     setHistory({
       room,
       environmentId,
-      previous: data,
+      previous: snapshot,
       window: seq === undefined ? { before: first } : { from: seq },
     });
   };
@@ -282,7 +289,7 @@ function useCompanyState(enabled: boolean, conversation: Conversation) {
   const openScratch = useAtomCommand(projectEnvironment.openScratch, { reportFailure: false });
   const send = async (action: CollaborationCommand) => {
     if (!environmentId || !connected) {
-      setFailure(gt`正在重新连接，尚未提交。`);
+      setFailure(gt`Reconnecting. Nothing has been submitted yet.`);
       return false;
     }
     setFailure("");
@@ -315,7 +322,7 @@ function useCompanyState(enabled: boolean, conversation: Conversation) {
   };
   const createGlobal = async () => {
     if (!connected || !environmentId) {
-      setFailure(gt`正在重新连接，尚未提交。`);
+      setFailure(gt`Reconnecting. Nothing has been submitted yet.`);
       return;
     }
     const result = await openScratch({ environmentId, input: {} });
@@ -345,15 +352,16 @@ function useCompanyState(enabled: boolean, conversation: Conversation) {
     );
     if (creating.current.has(projectId)) return;
     creating.current.add(projectId);
-    try {
+    const openRoom = async () => {
       const id = existing?.id ?? randomUUID();
       if (existing || (await send({ kind: "create", room: id, projectId }))) {
         setCollapsed((old) => old.filter((p) => p !== projectId));
         selectRoom(id);
       }
-    } finally {
+    };
+    return openRoom().finally(() => {
       creating.current.delete(projectId);
-    }
+    });
   };
 
   const addProject = () => {
@@ -538,12 +546,12 @@ function CompanySetup() {
     assistant?.model,
   );
   const model = chosen ?? (suggested === assistant?.model ? null : suggested);
-  const [supervisor, setSupervisor] = useState(gt`小七`);
+  const [supervisor, setSupervisor] = useState(gt`Xiaoqi`);
   const [saving, setSaving] = useState(false);
   const name = supervisor.trim();
   const invalid = name === "我" || name.includes("@");
   const disabled = !connected || saving || !name || invalid;
-  const title = gt`欢迎使用 Chorus`;
+  const title = gt`Welcome to Chorus`;
 
   return (
     <SidebarInset
@@ -557,7 +565,7 @@ function CompanySetup() {
           <div className="mb-8 text-center">
             <img alt="" src={chorusIcon} className="mx-auto mb-4 size-24" />
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-            <p className="mt-2 text-sm text-muted-foreground">{gt`给助理起个名字，之后可以随时修改。`}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{gt`Give your assistant a name. You can change it anytime.`}</p>
           </div>
           <form
             className="flex flex-col gap-5"
@@ -572,7 +580,7 @@ function CompanySetup() {
             onChange={() => setFailure("")}
           >
             <div className="grid gap-2.5">
-              <Label htmlFor="setup-supervisor">{gt`助理名称`}</Label>
+              <Label htmlFor="setup-supervisor">{gt`Assistant name`}</Label>
               <Input
                 id="setup-supervisor"
                 autoFocus
@@ -582,7 +590,7 @@ function CompanySetup() {
                 value={supervisor}
                 disabled={saving}
                 maxLength={48}
-                placeholder={gt`例如，林舟`}
+                placeholder={gt`e.g. Lin Zhou`}
                 aria-invalid={invalid}
                 aria-describedby={invalid ? "setup-error" : undefined}
                 onChange={(event) => setSupervisor(event.target.value)}
@@ -590,7 +598,7 @@ function CompanySetup() {
             </div>
             {assistant?.model && (
               <div className="grid gap-1.5">
-                <span className="text-sm font-medium">{gt`默认 Agent 和模型`}</span>
+                <span className="text-sm font-medium">{gt`Default Agent and model`}</span>
                 <AgentModel
                   value={model}
                   inherit={assistant.model}
@@ -602,12 +610,12 @@ function CompanySetup() {
             {(invalid || failure || !connected) && (
               <p role="alert" id="setup-error" className="text-sm text-destructive-foreground">
                 {invalid
-                  ? gt`助理名称不能是「我」，也不能包含 @。`
-                  : failure || gt`正在重新连接，请稍候。`}
+                  ? gt`Choose a different assistant name. Reserved names and @ aren’t allowed.`
+                  : failure || gt`Reconnecting. Please wait.`}
               </p>
             )}
             <Button type="submit" size="lg" className="mt-2 w-full" disabled={disabled}>
-              {saving ? gt`正在保存…` : gt`进入 Chorus`}
+              {saving ? gt`Saving…` : gt`Enter Chorus`}
               {!saving && <ArrowRight aria-hidden />}
             </Button>
           </form>
@@ -633,7 +641,7 @@ function CompanyDialog() {
       />
     );
   return (
-    <Modal title={gt`搜索会话`} close={() => open(null)}>
+    <Modal title={gt`Search chats`} close={() => open(null)}>
       <RoomSearch />
     </Modal>
   );
@@ -667,8 +675,8 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
           variant="ghost"
           className="h-full min-w-0"
           onClick={() => open("company")}
-          aria-label={gt`调度授权`}
-          title={gt`调度授权`}
+          aria-label={gt`Delegation permissions`}
+          title={gt`Delegation permissions`}
         >
           <img alt="" src={chorusIcon} className="size-7.25 shrink-0" />
           <span className={s.wordmark}>{COLLABORATION_APP_NAME}</span>
@@ -677,7 +685,7 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
         {actions}
       </div>
       <ToggleGroup
-        aria-label={gt`会话列表`}
+        aria-label={gt`Chat list`}
         className="mx-[var(--sidebar-content-inset)] mb-1 w-auto shrink-0 self-stretch"
         variant="segmented"
         value={[groups ? "groups" : "threads"]}
@@ -687,11 +695,11 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
       >
         <Toggle className="h-8 min-w-0 flex-1" value="groups">
           <MessagesSquare />
-          {gt`对话`}
+          {gt`Chats`}
         </Toggle>
         <Toggle className="h-8 min-w-0 flex-1" value="threads">
           <TerminalSquare />
-          {gt`Agent 会话`}
+          {gt`Agent sessions`}
         </Toggle>
       </ToggleGroup>
     </>
@@ -708,8 +716,8 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
                 <Button
                   size="icon-sm"
                   variant="ghost-muted"
-                  aria-label={gt`命令面板`}
-                  title={gt`命令面板`}
+                  aria-label={gt`Command palette`}
+                  title={gt`Command palette`}
                   onClick={() => {
                     if (isMobile) setOpenMobile(false);
                     openCommandPalette();
@@ -721,8 +729,8 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
               <Button
                 variant="ghost-muted"
                 size="icon-sm"
-                aria-label={gt`新建对话`}
-                title={shortcut ? gt`新建对话 (${{ shortcut }})` : gt`新建对话`}
+                aria-label={gt`Start a chat`}
+                title={shortcut ? gt`Start a chat (${{ shortcut }})` : gt`Start a chat`}
                 onClick={() => state.selectRoom("")}
               >
                 <SquarePen />
@@ -746,11 +754,11 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
         <div className="mx-[var(--sidebar-content-inset)] flex shrink-0 flex-col gap-1 border-t border-sidebar-border pt-3">
           <SidebarMenuButton onClick={() => open("directory")}>
             <UsersRound />
-            <span className="text-sidebar-foreground">{gt`Agent 管理`}</span>
+            <span className="text-sidebar-foreground">{gt`Manage Agents`}</span>
           </SidebarMenuButton>
           <SidebarMenuButton onClick={() => open(manager)}>
             <SlidersHorizontal />
-            <span className="text-sidebar-foreground">{gt`助理设置`}</span>
+            <span className="text-sidebar-foreground">{gt`Assistant settings`}</span>
           </SidebarMenuButton>
           {isElectron && <T3ConnectSidebarSignIn />}
         </div>
@@ -761,7 +769,7 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
               <SidebarMenuButton
                 className="min-w-0 flex-1"
                 onClick={() => open("owner")}
-                aria-label={gt`我`}
+                aria-label={gt`Me`}
               >
                 <span className="flex w-4 shrink-0 justify-center">
                   <span className="relative inline-flex">
@@ -771,11 +779,13 @@ function CompanySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
                     />
                   </span>
                 </span>
-                <span className="text-sidebar-foreground">{gt`我`}</span>
+                <span className="text-sidebar-foreground">{gt`Me`}</span>
               </SidebarMenuButton>
               <SidebarMenuButton
                 size="icon"
-                aria-label={resolvedTheme === "dark" ? gt`切换浅色主题` : gt`切换深色主题`}
+                aria-label={
+                  resolvedTheme === "dark" ? gt`Switch to light theme` : gt`Switch to dark theme`
+                }
                 onClick={() => setAppearanceMode(resolvedTheme === "dark" ? "light" : "dark")}
               >
                 {resolvedTheme === "dark" ? <Sun /> : <Moon />}

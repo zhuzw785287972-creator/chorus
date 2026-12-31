@@ -3,7 +3,7 @@ import { useRoomSpeech } from "./RoomSpeech";
 import { collaborationQueueOnly, collaborationTextOnly } from "@t3tools/contracts/collaboration";
 import s from "./workspace.module.css";
 import type { Execution, Profile } from "@t3tools/contracts/collaboration";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ArrowUp, Paperclip, X } from "lucide-react";
 import { useRef } from "react";
 import { composerSubmissionIntentForKey } from "../../composer-logic";
@@ -42,6 +42,7 @@ export function WorkComposer({
   run: Execution | undefined;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const { room, current, data, send, setFailure, connected, project, operate } = useCompany();
   const {
     drafts: [drafts, setDrafts],
@@ -77,15 +78,15 @@ export function WorkComposer({
         (u.state === "pending" || u.state === "sent"),
     );
   const reason = !currentMember
-    ? gt`该 Agent 已离开群聊`
+    ? gt`This Agent has left the group chat`
     : !bound
-      ? gt`历史工作区，仅供查看`
+      ? gt`Previous workspace · Read-only`
       : current?.archived
-        ? gt`已归档，请先恢复会话`
+        ? gt`Archived. Restore the chat first`
         : !operate
-          ? gt`当前仅可查看`
+          ? gt({ context: "Work session access" })`View only`
           : !agent.lead && !data?.enabled
-            ? gt`请先授权助理调度`
+            ? gt`Authorize the assistant to delegate first`
             : null;
   const disabled = !!draft.submitting || !connected || stopping || (append && !run.runId);
   const targetRef = useRef<HTMLDivElement>(null);
@@ -107,7 +108,7 @@ export function WorkComposer({
   const queueOnly = collaborationQueueOnly(snapshot);
   const queue = roomFollowUp(settings.followUpBehavior, queueOnly, draft.queued) === "queue";
   const addFiles = roomFilePicker(
-    gt,
+    messages,
     draft.files,
     brief,
     (files) => update({ files, requestId: undefined }),
@@ -116,27 +117,29 @@ export function WorkComposer({
   if (reason)
     return <p className="border-t px-4 py-3 text-center text-xs text-muted-foreground">{reason}</p>;
   const status = !connected
-    ? gt`连接已断开，草稿已保留。`
+    ? gt`Disconnected. Your draft was saved.`
     : stopping
-      ? gt`正在停止`
+      ? gt`Stopping`
       : append
         ? queue
-          ? gt`原会话排队 · 同步到群聊`
-          : gt`追加给当前 Agent · 同步到群聊`
+          ? gt`Queue in original session · Sync to group chat`
+          : gt`Add instructions for the current Agent · Sync to group chat`
         : active
-          ? gt`发送到群聊排队`
-          : gt`同步到群聊`;
+          ? gt`Queue in group chat`
+          : gt`Sync to group chat`;
   const text = draft.text.trim();
   const canSend = !disabled && !speech.active && (text || draft.files.length);
   const submit = async (alternate = false) => {
     if (sending.current || !canSend) return;
-    if (text.length > 12000) return setFailure(gt`消息不能超过 12000 个字符`);
+    if (text.length > 12000) return setFailure(gt`Messages can’t exceed 12,000 characters`);
     if (append && draft.files.length)
-      return setFailure(gt`运行中仅可追加文字，附件可在本轮结束后发送。`);
+      return setFailure(
+        gt`Only text can be added during a run. You can send attachments after this turn ends.`,
+      );
     const requestId = draft.requestId ?? randomUUID();
     sending.current = true;
     update({ requestId, submitting: true });
-    try {
+    const sendDraft = async () => {
       if (brief && draft.files.length) {
         const error = await validateBriefAttachments(draft.files, text);
         if (error) return setFailure(error);
@@ -168,12 +171,15 @@ export function WorkComposer({
           onSent(append ? undefined : requestId);
         }
       });
-    } catch {
-      setFailure(gt`发送失败，已保留草稿。`);
-    } finally {
-      sending.current = false;
-      update({ submitting: false });
-    }
+    };
+    return sendDraft()
+      .catch(() => {
+        setFailure(gt`Send failed. Your draft was saved.`);
+      })
+      .finally(() => {
+        sending.current = false;
+        update({ submitting: false });
+      });
   };
   return (
     <div className="w-full shrink-0 px-3.25 pt-2" ref={targetRef} data-work-composer={threadId}>
@@ -200,7 +206,7 @@ export function WorkComposer({
                 draftKey={key}
                 richTextEnabled={settings.composerRichTextEnabled}
                 editorRef={editorRef}
-                ariaLabel={gt`工作会话消息 · ${{ name: agent.name }}`}
+                ariaLabel={gt`Work session message · ${{ name: agent.name }}`}
                 value={draft.text}
                 cursor={draft.cursor ?? draft.text.length}
                 skills={[]}
@@ -209,8 +215,8 @@ export function WorkComposer({
                 className="min-h-11.75 max-h-36"
                 placeholder={
                   append
-                    ? gt`给 ${{ name: agent.name }} 补充要求…`
-                    : gt`发消息给 ${{ name: agent.name }}…`
+                    ? gt`Add instructions for ${{ name: agent.name }}…`
+                    : gt`Message ${{ name: agent.name }}…`
                 }
                 onChange={(value, cursor, _expanded, _near, _refs, changed) =>
                   update({ text: value, cursor, ...(changed ? { requestId: undefined } : {}) })
@@ -239,7 +245,7 @@ export function WorkComposer({
                     return;
                   }
                   event.preventDefault();
-                  if (append) setFailure(gt`运行中仅支持追加文字。`);
+                  if (append) setFailure(gt`Only text can be added during a run.`);
                   else addFiles(event.clipboardData.files);
                 }}
               />
@@ -257,7 +263,7 @@ export function WorkComposer({
                 <Button
                   size="icon-sm"
                   variant="ghost-muted"
-                  aria-label={gt`工作会话添加附件`}
+                  aria-label={gt`Attach a file to the work session`}
                   disabled={append || !!draft.submitting}
                   onClick={() => picker.current?.click()}
                 >
@@ -266,7 +272,7 @@ export function WorkComposer({
                 <AgentModel
                   value={active ? model : (draft.model ?? null)}
                   inherit={follow}
-                  followLabel={gt`跟随 Agent 默认`}
+                  followLabel={gt`Follow Agent default`}
                   projectId={project?.id ?? null}
                   global={!!current.global}
                   disabled={disabled || active}
@@ -286,7 +292,7 @@ export function WorkComposer({
                     aria-pressed={queue}
                     onClick={() => update({ queued: !queue, requestId: undefined })}
                   >
-                    {queue ? gt`原会话排队` : gt`即时追加`}
+                    {queue ? gt`Queue in original session` : gt`Send immediately`}
                   </Button>
                 )}
                 {speech.controls}
@@ -294,7 +300,7 @@ export function WorkComposer({
                   data-send=""
                   className="ml-auto shrink-0"
                   size="icon"
-                  aria-label={gt`发送给 ${{ name: agent.name }}`}
+                  aria-label={gt`Send to ${{ name: agent.name }}`}
                   aria-description={status}
                   disabled={!canSend}
                   onClick={() => void submit()}

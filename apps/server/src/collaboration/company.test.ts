@@ -1238,7 +1238,11 @@ it.effect(
       const both = { ...one, rooms: [other, room] };
       const row = (id = room) =>
         snapshot(c).pipe(Effect.map((s) => s.rooms.find((r) => r.id === id)!));
-      assert.isTrue((yield* row()).empty);
+      const fresh = yield* row();
+      assert.isTrue(fresh.empty);
+      assert.isTrue(fresh.defaultTitle);
+      yield* c.command({ ...one, action: "rename", value: fresh.title });
+      assert.isUndefined((yield* row()).defaultTitle);
       yield* c.command({ ...one, action: "rename", value: "  自定义会话  " });
       assert.isFalse((yield* row()).empty);
       assert.isTrue(
@@ -1312,6 +1316,7 @@ it.effect("syncs only draft text, handles stale clients and never invokes an age
     assert.isEmpty(state.messages);
     assert.lengthOf(state.rooms, 1);
     assert.isFalse(state.rooms[0]!.empty);
+    assert.isTrue(state.rooms[0]!.defaultTitle);
     assert.notInclude(JSON.stringify(state), body.text!);
     const trash = { kind: "organize", rooms: [room], action: "delete" } as const;
     assert.isTrue(yield* Effect.isFailure(c.command({ ...trash, emptyOnly: true })));

@@ -59,13 +59,13 @@ export function ProgressButton({
       variant="ghost-muted"
       aria-expanded={expanded}
       onClick={onClick}
-      aria-label={gt`项目进度`}
+      aria-label={gt`Project progress`}
     >
       {working ? <LoaderCircle className="animate-spin" /> : <ListChecks />}
-      <span className="hidden sm:inline">{gt`项目进度`}</span>
+      <span className="hidden sm:inline">{gt`Project progress`}</span>
       {pending ? (
         <span className="text-xs text-muted-foreground">
-          {gt`待确认`} {pending}
+          {gt`Pending approval`} {pending}
         </span>
       ) : (
         working || progress.length
@@ -86,7 +86,9 @@ export function ProjectProgress({
   const gt = useGT();
   const { projects, selectRoom, connected } = useCompany();
   if (!progress.length)
-    return <span className="text-muted-foreground">{gt`当前对话没有关联的项目会话。`}</span>;
+    return (
+      <span className="text-muted-foreground">{gt`No project chats are linked to this chat.`}</span>
+    );
   return progress.map(({ room, runs, inbox, plans, count, busy, canAdjust }) => {
     const project = projects.find((p) => p.id === room.projectId);
     return (
@@ -101,15 +103,15 @@ export function ProjectProgress({
               className="grid w-full min-w-0 gap-1 text-left hover:text-info-foreground"
             >
               <span className="flex min-w-0 items-center gap-1.5 font-medium">
-                {project ? <ProjectLabel project={project} /> : gt`项目会话`}
+                {project ? <ProjectLabel project={project} /> : gt`Project chats`}
                 <span className="ml-auto flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
                   {room.archived
-                    ? gt`已归档`
+                    ? gt`Archived`
                     : !connected
-                      ? gt`待同步`
+                      ? gt`Pending sync`
                       : busy
-                        ? gt`工作中`
-                        : gt`空闲`}
+                        ? gt`Working`
+                        : gt({ context: "Project chat status" })`Idle`}
                   <ArrowUpRight size={13} />
                 </span>
               </span>
@@ -123,7 +125,7 @@ export function ProjectProgress({
         <PendingPlans pending={plans} jump={jump} />
         {count > plans.length && (
           <InlineButton data-link="" className="mt-2" onClick={() => selectRoom(room.id)}>
-            {gt`在项目中查看待确认方案`} · {count - plans.length}
+            {gt`View pending proposal in project`} · {count - plans.length}
           </InlineButton>
         )}
         {runs.map((item) => {
@@ -133,12 +135,14 @@ export function ProjectProgress({
               <InlineButton
                 onClick={() => selectRoom(room.id, run.source)}
                 className="min-w-0"
-                aria-description={gt`查看来源消息`}
+                aria-description={gt`View source message`}
               >
                 <span className="truncate">{run.name}</span>
                 <span className="shrink-0 text-muted-foreground">#{run.source}</span>
                 <span className="ml-auto shrink-0 text-muted-foreground">
-                  {run.state === "queued" ? gt`已排队` : gt`运行中`}
+                  {run.state === "queued"
+                    ? gt`Queued`
+                    : gt({ context: "Work session status" })`Running`}
                 </span>
               </InlineButton>
               {canAdjust && <WorkActions run={run} linked={item} onAppend={onAppend} />}
@@ -153,7 +157,7 @@ export function ProjectProgress({
             onClick={() => selectRoom(room.id, source)}
           >
             <Clock3 size={13} />
-            {gt`消息排队中`} #{source}
+            {gt`Messages queued`} #{source}
           </InlineButton>
         ))}
       </section>

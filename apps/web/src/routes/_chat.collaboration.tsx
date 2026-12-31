@@ -91,7 +91,12 @@ import { RoomCheckout } from "../components/collaboration/RoomCheckout";
 import { shouldShowComposerContextStrip } from "../components/BranchToolbar.logic";
 import type { BranchToolbarBranchSelectorHandle } from "../components/BranchToolbarBranchSelector";
 import { useSidebar, useSidebarVisibility } from "../components/ui/sidebar";
-import { parseDeliveryRows, resultSummary } from "@t3tools/client-runtime/collaboration-chat";
+import {
+  chatSystemNotice,
+  parseDeliveryRows,
+  resultSummary,
+  routedChatMessage,
+} from "@t3tools/client-runtime/collaboration-chat";
 import { parseMarkdownWithMath } from "@t3tools/shared/markdownMath";
 import { indexGroupMessages } from "../components/collaboration/messageIndex";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
@@ -224,7 +229,7 @@ function RoomAnnouncer({
         if (line.seq <= previous.seq || line.author === "user" || line.canceled || line.copied)
           continue;
         if (line.author === "system") {
-          if (level === "everything") parts.push(line.body);
+          if (level === "everything") parts.push(chatSystemNotice(line.body, m).text);
         } else parts.push(line.name + " " + line.body);
       }
     }
@@ -271,7 +276,7 @@ function MessageAttachments({ attachments }: { attachments: readonly MessageAtta
 export function Collaboration() {
   const { room, messageSeq, environmentId, error } = useCompany();
   const gt = useGT();
-  if (!environmentId) return <main className="m-auto text-sm">{error ?? gt`正在连接…`}</main>;
+  if (!environmentId) return <main className="m-auto text-sm">{error ?? gt`Connecting…`}</main>;
   return <GroupChat environmentId={environmentId} key={room} room={room} messageSeq={messageSeq} />;
 }
 function LiveReply({
@@ -301,7 +306,7 @@ function LiveReply({
           {!global && reply.run.threadId ? (
             <InlineButton
               onClick={() => showWork(reply.run.threadId!)}
-            >{gt`查看会话`}</InlineButton>
+            >{gt`View session`}</InlineButton>
           ) : null}
         </div>
         <div className={s.text}>{text}</div>
@@ -481,7 +486,7 @@ function GroupChat({
     const p = index?.profiles.get(id);
     if (id === "user") open("owner");
     else if (p) open(p);
-    else setFailure(gt`该 Agent 已移除。`);
+    else setFailure(gt`This Agent has been removed.`);
   });
   const active = connected && data?.active.includes(room);
   const latest = () => {
@@ -671,19 +676,19 @@ function GroupChat({
   if ((connected && !allowed) || !data || !index || !manager || data.room !== room)
     return (
       <main className="m-auto flex flex-col items-center gap-4 text-sm">
-        {!allowed ? gt`当前连接无权访问对话。` : (error ?? gt`正在连接…`)}
-        {error && <Button variant="outline" size="sm" onClick={refresh}>{gt`重试`}</Button>}
+        {!allowed ? gt`This connection doesn’t have access to chats.` : (error ?? gt`Connecting…`)}
+        {error && <Button variant="outline" size="sm" onClick={refresh}>{gt`Retry`}</Button>}
       </main>
     );
   if (room && (!current || current.deleted))
     return (
       <main className="m-auto flex flex-col items-center gap-4 text-sm">
-        {gt`找不到该会话。`}
+        {gt`Chat not found.`}
         <Button
           variant="outline"
           size="sm"
           onClick={() => selectRoom("")}
-        >{gt`返回我的助理`}</Button>
+        >{gt`Back to my assistant`}</Button>
       </main>
     );
   const responders = new Set(data.responders.filter((r) => r.room === room).map((r) => r.person));
@@ -691,8 +696,12 @@ function GroupChat({
     (a, b) => Number(responders.has(b.id)) - Number(responders.has(a.id)),
   );
   const memberStatus = (p: Profile) =>
-    !connected ? gt`离线` : responders.has(p.id) ? gt`工作中` : gt`待命`;
-  const assistantRole = gt`助理`;
+    !connected
+      ? gt`Offline`
+      : responders.has(p.id)
+        ? gt`Working`
+        : gt({ context: "Agent status when waiting for work" })`Ready`;
+  const assistantRole = gt`Assistant`;
   const memberRole = (p: Profile) => (p.id === manager.id ? assistantRole : p.role);
   const memberHint = (p: Profile) => [p.name, memberRole(p), memberStatus(p)].join(" · ");
   const sending = !!draft.submitting;
@@ -753,13 +762,13 @@ function GroupChat({
       );
     }
     const reports = relay.assigned
-      ? gt`已回报` + " " + (relay.reported ?? 0) + " / " + relay.assigned
+      ? gt`Reported` + " " + (relay.reported ?? 0) + " / " + relay.assigned
       : undefined;
     return (
       <button
         type="button"
         className={s.relay}
-        aria-label={gt`查看项目会话 · ${{ title }}`}
+        aria-label={gt`View project chat · ${{ title }}`}
         aria-description={reports}
         onClick={() => selectRoom(relay.room, relay.target)}
       >
@@ -769,7 +778,7 @@ function GroupChat({
         <strong className="flex-1 truncate">{linkedRoom.title}</strong>
         {(reports || working) && (
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {working ? gt`工作中` : reports}
+            {working ? gt`Working` : reports}
           </span>
         )}
         <ChevronRight size={15} className="text-muted-foreground" aria-hidden />
@@ -788,10 +797,10 @@ function GroupChat({
       <button
         type="button"
         onClick={() => showWork(thread)}
-        aria-label={gt`查看会话 · ${{ name: p.name }}`}
+        aria-label={gt`View session · ${{ name: p.name }}`}
         className="inline-flex min-h-5 shrink-0 items-center gap-0.5 rounded text-xs whitespace-nowrap text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        {gt`查看会话`}
+        {gt`View session`}
         <ChevronRight size={12} aria-hidden />
       </button>
     );
@@ -901,7 +910,7 @@ function GroupChat({
     },
   );
   const addFiles = roomFilePicker(
-    gt,
+    messages,
     draft.files,
     briefRecipient,
     (files) => update({ files }),
@@ -928,7 +937,7 @@ function GroupChat({
     }
     let owner: string | undefined;
     setSwitching(true);
-    try {
+    const linkTarget = async () => {
       owner = await ensureGlobal();
       if (!owner) return false;
       const id = choice.kind === "create" ? randomUUID() : choice.id;
@@ -958,16 +967,17 @@ function GroupChat({
         }));
       }
       return true;
-    } finally {
+    };
+    return linkTarget().finally(() => {
       setSwitching(false);
       if (!room && owner && composerRoot.current) selectRoom(owner);
-    }
+    });
   };
   const deliver = async (action: (destination: string) => Promise<void>) => {
     submitting.current = true;
     update({ submitting: true });
     let destination = room;
-    try {
+    const sendDraft = async () => {
       if (briefRecipient && draft.files.length) {
         const error = await validateBriefAttachments(draft.files, draft.text);
         if (error) return setFailure(error);
@@ -979,15 +989,18 @@ function GroupChat({
         if (composerRoot.current) selectRoom(id);
       }
       await action(destination);
-    } catch {
-      setFailure(gt`发送失败，草稿已保留。`);
-    } finally {
-      submitting.current = false;
-      setDrafts((old) => ({
-        ...old,
-        [destination]: { ...old[destination]!, submitting: false },
-      }));
-    }
+    };
+    return sendDraft()
+      .catch(() => {
+        setFailure(gt`Couldn’t send your message. Your draft was saved.`);
+      })
+      .finally(() => {
+        submitting.current = false;
+        setDrafts((old) => ({
+          ...old,
+          [destination]: { ...old[destination]!, submitting: false },
+        }));
+      });
   };
   const submit = async (alternate = false) => {
     if (
@@ -1004,16 +1017,23 @@ function GroupChat({
     if (!draft.requestId) update({ requestId });
     const text = draft.text.trim();
     if (text.length > 12000) {
-      setFailure(gt`消息不能超过 12000 个字符`);
+      setFailure(gt`Messages can’t exceed 12,000 characters`);
       return;
     }
     const execution = draft.execution;
     if (execution) {
       if (!targetRun || targetRun.state !== "running" || linkedRun?.stopping)
-        return setFailure(gt`这一轮已结束，请取消补充后交给助理核对。`);
+        return setFailure(
+          gt`This turn has ended. Cancel the follow-up and ask the assistant to review it.`,
+        );
       if (linkedRun && !targetProject?.canAdjust)
-        return setFailure(gt`该会话或调度授权已变更，无法补充。草稿已保留。`);
-      if (draft.files.length) return setFailure(gt`请单独发送文字补充，附件仍留在草稿中。`);
+        return setFailure(
+          gt`The session or delegation permissions changed. Your instructions couldn’t be added. Your draft was saved.`,
+        );
+      if (draft.files.length)
+        return setFailure(
+          gt`Send additional instructions as text only. Attachments will stay in your draft.`,
+        );
       return deliver(async () => {
         if (
           await send({
@@ -1035,18 +1055,24 @@ function GroupChat({
     const to = recipients[0];
     const body = content.trim();
     if (targetRoom && recipients.some((p) => p.id !== manager.id)) {
-      return setFailure(gt`指定项目会话后请直接发给助理。要单独点名 Agent，请先切回自动识别项目。`);
+      return setFailure(
+        gt`Send messages for a specific project chat to the assistant. To mention an Agent directly, switch back to automatic project detection.`,
+      );
     }
     if (body.startsWith("@")) {
-      setFailure(gt`请从当前会话选择成员，引用文件或目录请从 @ 菜单选择。`);
+      setFailure(
+        gt`Choose a member of this chat. To reference files or folders, select them from the @ menu.`,
+      );
       return;
     }
     if (recipients.length > 1 && recipients.some((p) => p.id === manager.id || p.lead)) {
-      setFailure(gt`请将助理和其他 Agent 分开发送，避免重复派工。`);
+      setFailure(
+        gt`Message the assistant and other Agents separately to avoid duplicate assignments.`,
+      );
       return;
     }
     if (!body && !draft.files.length) {
-      setFailure(gt`请在成员姓名后输入消息或添加附件。`);
+      setFailure(gt`Enter a message after the member’s name or attach a file.`);
       return;
     }
     setMenu(null);
@@ -1060,14 +1086,21 @@ function GroupChat({
           body,
         )
       ) {
-        if (newTree) return setFailure(gt`原方案属于之前的工作区，请取消新工作树后再确认。`);
+        if (newTree)
+          return setFailure(
+            gt`This proposal is for the previous workspace. Cancel the new worktree before approving it.`,
+          );
         const target = index.approvalTarget(quote?.seq);
         if (target && targetRoom && target.room !== targetRoom.id) {
-          return setFailure(gt`该方案不属于选中的项目会话，请在对应方案上确认。`);
+          return setFailure(
+            gt`This proposal isn’t for the selected project chat. Approve it in the original chat.`,
+          );
         }
         if (!target) {
           setInfo(progress.length ? "progress" : true);
-          return setFailure(gt`请在对应方案上确认，或引用唯一的待确认方案。`);
+          return setFailure(
+            gt`Approve the proposal directly or reference a single pending proposal.`,
+          );
         }
         if (
           await send({ kind: "approve", room, seq: target.seq, digest: target.digest, requestId })
@@ -1106,8 +1139,12 @@ function GroupChat({
       });
     });
   };
-  const replyTo = ({ seq, name, body }: Line, text?: string) => {
-    update({ quote: { seq, name, body }, execution: undefined, ...(text ? { text } : {}) });
+  const replyTo = ({ seq, name, body, author }: Line, text?: string) => {
+    update({
+      quote: { seq, name: author === "user" ? gt`Me` : name, body },
+      execution: undefined,
+      ...(text ? { text } : {}),
+    });
     input.current?.focusAtEnd();
   };
   const time = (at: string) =>
@@ -1136,7 +1173,7 @@ function GroupChat({
           className={s.plain + " " + s.mention}
           onClick={() => showProfile(p.id)}
         >
-          {"@" + p.name}
+          {"@" + (p.id === "user" ? gt`Me` : p.name)}
         </button>,
       );
       offset = start + p.name.length;
@@ -1146,26 +1183,28 @@ function GroupChat({
   const article = (m: Line) => {
     const author = index.profiles.get(m.author);
     if (m.author === "system") {
-      const invited = byName.find((p) => m.body.endsWith(" " + p.name + " 加入群聊"));
+      const notice = chatSystemNotice(m.body, messages);
+      const invited = notice.invited && byName.find((p) => p.name === notice.invited);
       return (
         <div key={m.seq} className={s.row + " " + s.event}>
           {invited ? (
             <>
               <Users size={15} />
-              {m.body.slice(0, -(" " + invited.name + " 加入群聊").length)}
               <button className={s.plain + " " + s.invite} onClick={() => open(invited)}>
-                {invited.name}
+                {notice.text}
               </button>
-              {gt`加入群聊`}
             </>
           ) : (
-            m.body
+            notice.text
           )}
           {index.relays.has(m.seq) && (
             <>
               {roomLink(m)}
               {!current?.archived && (
-                <InlineButton data-link="" onClick={() => replyTo(m)}>{gt`引用回复`}</InlineButton>
+                <InlineButton
+                  data-link=""
+                  onClick={() => replyTo(m)}
+                >{gt`Reply with quote`}</InlineButton>
               )}
             </>
           )}
@@ -1199,6 +1238,7 @@ function GroupChat({
     const mine = m.author === "user";
     const origin = origins.get(m.seq);
     const handoff = !mine && index.relays.get(m.seq)?.kind === "routed";
+    const body = handoff ? routedChatMessage(m.body, messages) : m.body;
     const recipient =
       !mine && m.author !== manager.id
         ? ["@" + manager.name, "@我"].find((tag) => m.body.startsWith(tag + " "))
@@ -1219,7 +1259,7 @@ function GroupChat({
       <article className={s.msg + (mine ? " " + s.mine : "")} key={m.seq}>
         {!mine && (
           <button
-            aria-label={gt`查看 ${{ name: m.name }} 的资料`}
+            aria-label={gt`View profile for ${{ name: m.name }}`}
             onClick={() => showProfile(m.author)}
           >
             <Avatar person={author} size={global ? 24 : 36} face={!author ? 7 : undefined} />
@@ -1233,12 +1273,12 @@ function GroupChat({
               onClick={() => selectRoom(origin.origin, origin.seq)}
             >
               <CornerUpLeft size={13} />
-              {gt`来自全局对话`}
+              {gt`From global chat`}
             </InlineButton>
           )}
           {mine ? (
             <span className="sr-only">
-              {m.name} · {time(m.at)}
+              {gt`Me`} · {time(m.at)}
             </span>
           ) : (
             <div className={s.meta + " " + s.row}>
@@ -1256,7 +1296,7 @@ function GroupChat({
                 {time(m.at)}
               </time>
               {handoff && m.quote !== null && (
-                <InlineButton aria-label={gt`查看引用消息`} onClick={() => jumpTo(m.quote!)}>
+                <InlineButton aria-label={gt`View quoted message`} onClick={() => jumpTo(m.quote!)}>
                   <CornerUpLeft size={13} />
                 </InlineButton>
               )}
@@ -1270,7 +1310,7 @@ function GroupChat({
             >
               {ref ? (
                 <span className="line-clamp-2 whitespace-normal break-words">
-                  {ref.name} · {ref.body}
+                  {ref.author === "user" ? gt`Me` : ref.name} · {ref.body}
                 </span>
               ) : (
                 <>#{m.quote}</>
@@ -1327,7 +1367,7 @@ function GroupChat({
                   m.body.includes("@我") ? (
                   <div className={s.text}>{bodyWithMentions(displayBody(m), jobs)}</div>
                 ) : (
-                  <ChatMarkdown text={m.body} cwd={messageRoot} threadRef={fileThread} lineBreaks />
+                  <ChatMarkdown text={body} cwd={messageRoot} threadRef={fileThread} lineBreaks />
                 )}
               </FileLinkOpenerContext>
             </div>
@@ -1335,16 +1375,16 @@ function GroupChat({
           {m.edits?.length || m.canceled || m.copied ? (
             <div className="mt-1 text-xs text-muted-foreground">
               {[
-                m.copied && gt`分支记录`,
-                !!m.edits?.length && gt`已编辑`,
-                m.canceled && gt`已取消排队`,
+                m.copied && gt`Branch history`,
+                !!m.edits?.length && gt`Edited`,
+                m.canceled && gt`Removed from queue`,
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </div>
           ) : null}
           {mine && index.inbox.has(m.seq) && (
-            <div className="mt-1 text-xs text-muted-foreground">{gt`已排队`}</div>
+            <div className="mt-1 text-xs text-muted-foreground">{gt`Queued`}</div>
           )}
           {item && <UpdateStatus item={item} />}
           {ongoing.map((x) => (
@@ -1366,7 +1406,7 @@ function GroupChat({
               data-return=""
               onClick={() => selectRoom(origin.origin, origin.seq)}
             >
-              {gt`回到助理对话`}
+              {gt`Back to assistant chat`}
               <ArrowUpRight size={14} />
             </InlineButton>
           )}
@@ -1376,7 +1416,7 @@ function GroupChat({
               compact={!global && origin?.kind === "reply"}
               show={() => toggleInfo({ seq: m.seq, delivery: false })}
               locked={locked}
-              revise={() => replyTo(m, gt`请修改方案，`)}
+              revise={() => replyTo(m, gt`Please revise the proposal,`)}
             />
           )}
           {deliverySeq && !locked && !summary && (
@@ -1399,14 +1439,14 @@ function GroupChat({
           {!mine && displayBody(m).trim() && (
             <ReadAloudButton
               id={`collaboration:${environmentId}:${room}:${m.seq}`}
-              text={displayBody(m)}
+              text={handoff ? body : displayBody(m)}
               environmentId={environmentId}
               windowsDrivePaths={windowsDrivePaths}
             />
           )}
           <MessageCopyButton
-            text={displayBody(m)}
-            label={gt`复制消息`}
+            text={handoff ? body : displayBody(m)}
+            label={gt`Copy message`}
             size="icon-xs"
             variant="ghost"
           />
@@ -1414,7 +1454,7 @@ function GroupChat({
             <Button
               size="icon-sm"
               variant="ghost-muted"
-              aria-label={gt`引用回复`}
+              aria-label={gt`Reply with quote`}
               onClick={() => replyTo(m)}
             >
               <Reply />
@@ -1432,9 +1472,9 @@ function GroupChat({
         className={s.plain + " " + s.person + " min-w-0"}
         onClick={() => open(p ?? "owner")}
       >
-        <Avatar person={p} size={30} hint={p ? memberHint(p) : gt`我`} />
+        <Avatar person={p} size={30} hint={p ? memberHint(p) : gt`Me`} />
         <span className={s.fill + " " + s.cut}>
-          {p?.name ?? gt`我`}
+          {p?.name ?? gt`Me`}
           {p && <small className={s.cut}>{memberModel(p)}</small>}
         </span>
         {!p && <ChevronRight size={14} />}
@@ -1449,7 +1489,11 @@ function GroupChat({
           <div className="flex shrink-0 flex-col items-end">
             <span className={s.runlink + (live ? " " + s.live : "")}>
               <i className={s.dot} />
-              {!connected ? gt`离线` : live ? gt`工作中` : gt`待命`}
+              {!connected
+                ? gt`Offline`
+                : live
+                  ? gt`Working`
+                  : gt({ context: "Agent status when waiting for work" })`Ready`}
             </span>
             {!assignments.length && workLink(p)}
           </div>
@@ -1466,7 +1510,7 @@ function GroupChat({
               <button
                 className="min-w-0 truncate hover:underline"
                 onClick={() => jumpTo(x.source)}
-                aria-label={gt`定位派工消息 #${{ seq: x.source }}`}
+                aria-label={gt`Go to assignment #${{ seq: x.source }}`}
               >
                 {parent.name} #{x.source}
               </button>
@@ -1475,15 +1519,15 @@ function GroupChat({
               {x.threadId ? (
                 <button
                   className="max-w-1/2 truncate hover:underline"
-                  aria-label={gt`查看会话 · ${{ name: p.name }}`}
+                  aria-label={gt`View session · ${{ name: p.name }}`}
                   aria-description={x.files.join(" · ") || p.name}
                   onClick={() => showWork(x.threadId!)}
                 >
-                  {gt`查看会话`}
+                  {gt`View session`}
                   {assignments.length > 1 ? " · " + (x.files[0] ?? x.instruction) : ""}
                 </button>
               ) : (
-                <span>{gt`准备中`}</span>
+                <span>{gt`Preparing`}</span>
               )}
             </div>
           );
@@ -1502,11 +1546,11 @@ function GroupChat({
   const memberButton = (
     <button
       className={s.plain + " " + s.stackBtn}
-      aria-label={gt`群聊成员`}
+      aria-label={gt`Group members`}
       onClick={() => toggleInfo()}
     >
       <span className={s.stack}>
-        <Avatar size={25} hint={gt`我`} />
+        <Avatar size={25} hint={gt`Me`} />
         {members.slice(0, 3).map((p) => (
           <Avatar key={p.id} person={p} size={25} hint={memberHint(p)} />
         ))}
@@ -1525,7 +1569,7 @@ function GroupChat({
       >
         <header className={s.top + (visible ? "" : " " + s.inset)}>
           <WorkspaceBreadcrumb
-            ariaLabel={global ? gt`全局对话` : gt`项目与会话`}
+            ariaLabel={global ? gt`Global chats` : gt`Projects and chats`}
             className={s.trail ?? ""}
           >
             {(project || global) && (
@@ -1549,7 +1593,7 @@ function GroupChat({
               </>
             )}
             <WorkspaceBreadcrumbItem current>
-              <WorkspaceBreadcrumbText>{current?.title ?? gt`新对话`}</WorkspaceBreadcrumbText>
+              <WorkspaceBreadcrumbText>{current?.title ?? gt`New chat`}</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
           {global && !current && (
@@ -1561,8 +1605,8 @@ function GroupChat({
                     <Button
                       variant="ghost-muted"
                       size="icon-sm"
-                      title={gt`会话操作`}
-                      aria-label={gt`会话操作`}
+                      title={gt`Chat actions`}
+                      aria-label={gt`Chat actions`}
                     />
                   }
                 >
@@ -1571,10 +1615,10 @@ function GroupChat({
                 <MenuPopup align="end" className="max-w-xs">
                   <MenuItem onClick={() => toggleInfo()}>
                     <Users />
-                    {gt`会话信息与用量`}
+                    {gt`Chat details and usage`}
                   </MenuItem>
                   <MenuSeparator />
-                  <div className="px-2 py-1 text-xs text-muted-foreground">{gt`新建项目会话`}</div>
+                  <div className="px-2 py-1 text-xs text-muted-foreground">{gt`New project chat`}</div>
                   {projects.map((p) => (
                     <MenuItem
                       disabled={sending || !connected}
@@ -1587,7 +1631,7 @@ function GroupChat({
                   {projects.length > 0 && <MenuSeparator />}
                   <MenuItem disabled={sending || !connected} onClick={addProject}>
                     <FolderPlus />
-                    {gt`添加项目`}
+                    {gt`Add project`}
                   </MenuItem>
                 </MenuPopup>
               </Menu>
@@ -1612,7 +1656,7 @@ function GroupChat({
                         : toggleInfo()
                     }
                   >
-                    {gt`待确认`} {pending.length}
+                    {gt`Pending approval`} {pending.length}
                   </Button>
                 )
               )}
@@ -1620,7 +1664,7 @@ function GroupChat({
                 <Button
                   variant="ghost-muted"
                   size="icon-sm"
-                  aria-label={gt`展开工作会话`}
+                  aria-label={gt`Expand work session`}
                   onClick={() => showWork(selected)}
                 >
                   <MessagesSquare />
@@ -1647,7 +1691,7 @@ function GroupChat({
                     keybindings,
                     "rightPanel.toggle",
                   )}
-                  rightPanelUnavailableLabel={gt`助理开始工作后即可使用右侧面板`}
+                  rightPanelUnavailableLabel={gt`The side panel will be available once the assistant starts working`}
                   onToggleRightPanel={toggleTools}
                 />
               )}
@@ -1697,7 +1741,9 @@ function GroupChat({
                     disabled={loadingEarlier}
                     onClick={() => loadEarlier()}
                   >
-                    {loadingEarlier ? gt`正在加载…` : gt`加载更早消息`}
+                    {loadingEarlier
+                      ? gt({ context: "Loading a collaboration chat" })`Loading…`
+                      : gt`Load earlier messages`}
                   </Button>
                 </div>
               ) : (
@@ -1712,7 +1758,7 @@ function GroupChat({
                     <div className={s.date}>
                       {date === new Date().toLocaleDateString() ? (
                         <>
-                          {gt`今天`}
+                          {gt`Today`}
                           <time className="ml-3 tabular-nums" dateTime={m.at}>
                             {time(m.at)}
                           </time>
@@ -1748,7 +1794,7 @@ function GroupChat({
                           .filter((p) => responders.has(p.id))
                           .map((p) => p.name)
                           .join("、") || manager.name,
-                    }} 正在回复…`}
+                    }} is replying…`}
                   </div>
                 </div>
               ) : null
@@ -1757,20 +1803,23 @@ function GroupChat({
         ) : starter ? (
           <div className={s.intro}>
             <img alt="" src={chorusIcon} />
-            <h2>{gt`想聊点什么？`}</h2>
+            <h2>{gt`What would you like to talk about?`}</h2>
           </div>
         ) : (
           <div className={s.timeline + " " + s.y}>
             <div className={s.welcome}>
               <Avatar size={46} person={manager} />
-              <h2>{gt`你好，我是${{ name: manager.name }}`}</h2>
+              <h2>{gt`Hi, I’m ${{ name: manager.name }}`}</h2>
               <p className={s.mut}>
                 {global
-                  ? gt`直接聊天，或告诉我项目名称和需求。我会在项目里安排工作，在这里向你汇报。`
-                  : gt`今天想聊点什么？`}
+                  ? gt`Ask me anything, or tell me which project you need help with. I’ll coordinate the work there and report back here.`
+                  : gt`What’s on your mind?`}
               </p>
               {!global &&
-                [gt`先聊聊，你能帮我做些什么？`, gt`介绍一下这个项目的目录结构。`].map((q, i) => (
+                [
+                  gt`Let’s chat. What can you help me with?`,
+                  gt`Walk me through this project’s directory structure.`,
+                ].map((q, i) => (
                   <button className={s.plain + " " + s.sample} key={q} onClick={() => sample(q)}>
                     {i ? <Lightbulb size={16} /> : <MessageSquare size={16} />}
                     <span>{q}</span>
@@ -1779,14 +1828,14 @@ function GroupChat({
                 ))}
               <InlineButton data-link="" onClick={() => open(manager)}>
                 <Pencil size={13} />
-                {gt`查看助理 SOUL`}
+                {gt`View assistant SOUL`}
               </InlineButton>
             </div>
           </div>
         )}
         {active && current && (
           <div className="mb-2 px-2 text-xs text-muted-foreground">
-            {gt`切换模型从下一条待处理消息生效，本轮工作和补充要求仍用原配置。`}
+            {gt`Model changes apply to the next message in the queue. The current turn and any follow-ups will use the original settings.`}
           </div>
         )}
         {(!connected || error) && (
@@ -1794,13 +1843,13 @@ function GroupChat({
             role="status"
             className="mb-2 flex items-center gap-2 px-2 text-xs text-muted-foreground"
           >
-            {!connected ? gt`连接已中断，正在重连。草稿已保留。` : error}
+            {!connected ? gt`Connection lost. Reconnecting… Your draft was saved.` : error}
             {dataUpdatedAt > 0 && (
               <span>
-                {gt`上次同步`} {new Date(dataUpdatedAt).toLocaleTimeString()}
+                {gt`Last synced`} {new Date(dataUpdatedAt).toLocaleTimeString()}
               </span>
             )}
-            {connected && <Button size="xs" variant="ghost" onClick={refresh}>{gt`重试`}</Button>}
+            {connected && <Button size="xs" variant="ghost" onClick={refresh}>{gt`Retry`}</Button>}
           </div>
         )}
         <div className={s.composer}>
@@ -1812,17 +1861,17 @@ function GroupChat({
           {jump && (
             <Button data-jump="" variant="outline" size="sm" onClick={latest}>
               <ArrowDown />
-              {gt`最新消息`}
+              {gt`Latest messages`}
             </Button>
           )}
           {current?.archived ? (
             <div className="flex items-center justify-center gap-3 py-4 text-sm text-muted-foreground">
-              {gt`已归档，仅供查看`}
+              {gt`Archived · Read-only`}
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => void send({ kind: "organize", rooms: [room], action: "restore" })}
-              >{gt`恢复会话`}</Button>
+              >{gt`Restore chat`}</Button>
             </div>
           ) : (
             <div
@@ -1844,8 +1893,8 @@ function GroupChat({
                 {invalidTarget && (
                   <p role="alert" className="mb-2 px-2 text-xs text-warning-foreground">
                     {authorization
-                      ? gt`项目关联已变更，请重新选择发送目标。`
-                      : gt`调度授权已关闭，请管理授权或切回自动识别项目。`}
+                      ? gt`The linked project changed. Choose where to send your message again.`
+                      : gt`Delegation is off. Manage permissions or switch back to automatic project detection.`}
                   </p>
                 )}
                 {newTree && (
@@ -1855,18 +1904,18 @@ function GroupChat({
                   >
                     <span className="min-w-0 flex-1">
                       {staleTree
-                        ? gt`工作区已更新，请重新选择基础分支。`
+                        ? gt`The workspace changed. Select the base branch again.`
                         : !newTree.baseBranch
-                          ? gt`请选择新工作树的基础分支。`
+                          ? gt`Select a base branch for the new worktree.`
                           : targetRoom
-                            ? gt`发送消息时为所选项目会话创建独立工作树。`
-                            : gt`发送消息时创建新工作树，仅用于本群聊。`}
+                            ? gt`Create a separate worktree for the selected project chat when you send a message.`
+                            : gt`Create a worktree just for this group chat when you send a message.`}
                     </span>
                     <Button
                       size="icon-xs"
                       variant="ghost-muted"
                       disabled={sending || switching}
-                      aria-label={gt`取消新工作树`}
+                      aria-label={gt`Cancel new worktree`}
                       onClick={() => update({ prepareWorktree: undefined })}
                     >
                       <X />
@@ -1881,13 +1930,13 @@ function GroupChat({
                           <>
                             <button
                               className={s.plain + " " + s.filetag}
-                              aria-label={gt`取消补充`}
+                              aria-label={gt`Cancel follow-up`}
                               onClick={() => update({ execution: undefined, queued: undefined })}
                             >
                               <span className={s.cut}>
                                 {targetRun?.state === "running"
-                                  ? gt`补充给 ${{ name: supplementName }}`
-                                  : gt`这一轮已结束`}
+                                  ? gt`Add instructions for ${{ name: supplementName }}`
+                                  : gt`This turn has ended`}
                               </span>
                               <X size={13} />
                             </button>
@@ -1899,10 +1948,10 @@ function GroupChat({
                               onClick={() => update({ queued: !queue })}
                             >
                               {queueOnly
-                                ? gt`仅支持原会话排队`
+                                ? gt`This session only supports queued messages`
                                 : queue
-                                  ? gt`原会话排队`
-                                  : gt`即时追加`}
+                                  ? gt`Queue in original session`
+                                  : gt`Send immediately`}
                             </Button>
                           </>
                         )}
@@ -1949,7 +1998,7 @@ function GroupChat({
                         draftKey={room}
                         richTextEnabled={settings.composerRichTextEnabled}
                         editorRef={input}
-                        ariaLabel={global ? gt`全局对话消息` : gt`群聊消息`}
+                        ariaLabel={global ? gt`Global chat message` : gt`Group chat message`}
                         suggestionListId={listId}
                         activeSuggestionId={
                           activeItem ? composerSuggestionOptionId(listId, activeItem.id) : undefined
@@ -1966,12 +2015,12 @@ function GroupChat({
                         placeholder={
                           hint ??
                           (targetRun
-                            ? gt`补充本轮要求，不会中断原会话…`
+                            ? gt`Add instructions without interrupting this turn…`
                             : active
-                              ? gt`消息排队等候处理，补充原工作请点「补充要求」…`
+                              ? gt`Messages will be queued. Select “Add instructions” to update the current assignment…`
                               : global
-                                ? gt`发消息给${{ name: manager.name }}，输入 / 查看命令…`
-                                : gt`输入 @ 提及成员或文件，/ 查看命令，$ 选择技能…`)
+                                ? gt`Message ${{ name: manager.name }} or type / for commands…`
+                                : gt`Type @ for members or files, / for commands, or $ for skills…`)
                         }
                         onChange={(text, cursor, expandedCursor, _near, _ids, changed) => {
                           update({ text, cursor });
@@ -2042,7 +2091,9 @@ function GroupChat({
                             })
                           ) {
                             e.preventDefault();
-                            return setFailure(gt`图片尚未复制完成，请稍后重新粘贴。`);
+                            return setFailure(
+                              gt`The image is still being copied. Try pasting it again in a moment.`,
+                            );
                           }
                           const plainText = e.clipboardData.getData("text/plain");
                           const html =
@@ -2093,8 +2144,8 @@ function GroupChat({
                         <Button
                           variant="ghost-muted"
                           size="icon-sm"
-                          aria-label={gt`添加图片或文件`}
-                          title={gt`添加图片或文件`}
+                          aria-label={gt`Add images or files`}
+                          title={gt`Add images or files`}
                           disabled={sending}
                           onClick={() => picker.current?.click()}
                         >
@@ -2103,7 +2154,7 @@ function GroupChat({
                         <Button
                           variant="ghost-muted"
                           size="icon-sm"
-                          aria-label={gt`提及成员`}
+                          aria-label={gt`Mention a member`}
                           data-mention-trigger=""
                           aria-expanded={menu?.kind === "path"}
                           aria-controls={menu?.kind === "path" ? listId : undefined}
@@ -2115,8 +2166,8 @@ function GroupChat({
                           <Button
                             variant="ghost-muted"
                             size="icon-sm"
-                            title={gt`分支与工作树`}
-                            aria-label={gt`分支与工作树`}
+                            title={gt`Branches & worktrees`}
+                            aria-label={gt`Branches & worktrees`}
                             aria-expanded={showCheckout}
                             onClick={() => setShowCheckout(!showCheckout)}
                           >
@@ -2143,7 +2194,7 @@ function GroupChat({
                         <Button
                           data-send=""
                           size="icon-sm"
-                          aria-label={gt`发送`}
+                          aria-label={gt`Send`}
                           disabled={
                             !connected ||
                             speech.active ||
@@ -2168,7 +2219,7 @@ function GroupChat({
                       triggerKind={menu.kind === "path" && !workspaceRoot ? "member" : menu.kind}
                       resolvedTheme={resolvedTheme}
                       isLoading={completion.loading}
-                      emptyStateText={completion.empty ?? gt`未找到成员`}
+                      emptyStateText={completion.empty ?? gt`No members found`}
                       items={suggestions}
                       activeItemId={activeItem?.id ?? null}
                       onHighlightedItemChange={setHighlighted}
@@ -2225,18 +2276,22 @@ function GroupChat({
       </section>
       {!tools.isOpen && !viewing && info && typeof info !== "object" && (
         <>
-          <button className={s.shade} onClick={() => setInfo(false)} aria-label={gt`收起详情`} />
+          <button
+            className={s.shade}
+            onClick={() => setInfo(false)}
+            aria-label={gt({ context: "Collapse chat details" })`Hide details`}
+          />
           <aside className={s.right}>
             <div className={s.rhead}>
               <h2 className={s.tab + " " + s.on}>
-                {info === "progress" ? gt`项目进度` : gt`会话信息`}
+                {info === "progress" ? gt`Project progress` : gt`Chat details`}
               </h2>
               <span className={s.fill} />
               <RoomUsage />
               <Button
                 variant="ghost-muted"
                 size="icon-sm"
-                aria-label={gt`关闭面板`}
+                aria-label={gt`Close panel`}
                 onClick={() => setInfo(false)}
               >
                 <X />
@@ -2250,14 +2305,18 @@ function GroupChat({
                   <div className={s.rblock}>
                     <div className={s.spread}>
                       <h3>
-                        {gt`群聊成员`} {members.length + 1}
+                        {gt`Group members`} {members.length + 1}
                       </h3>
                       {current && (
                         <Button
                           variant="ghost-muted"
                           size="icon-sm"
-                          aria-label={global ? gt`管理会话成员` : gt`管理群成员和资料范围`}
-                          title={global ? gt`管理会话成员` : gt`管理群成员和资料范围`}
+                          aria-label={
+                            global ? gt`Manage chat members` : gt`Manage group members and access`
+                          }
+                          title={
+                            global ? gt`Manage chat members` : gt`Manage group members and access`
+                          }
                           onClick={() => open("members")}
                         >
                           <Users />
@@ -2281,10 +2340,11 @@ function GroupChat({
                     <div className={s.row + " " + s.access}>
                       <ShieldCheck size={15} />
                       <span className={s.fill}>
-                        {gt`自主调度`} · {data.enabled ? gt`已授权` : gt`未授权`}
+                        {gt`Autonomous delegation`} ·{" "}
+                        {data.enabled ? gt`Authorized` : gt`Not authorized`}
                       </span>
                       <InlineButton data-link="" onClick={() => open("company")}>
-                        {data.enabled ? gt`管理授权` : gt`一次性授权`}
+                        {data.enabled ? gt`Manage permissions` : gt`Authorize delegation`}
                       </InlineButton>
                     </div>
                   </div>
@@ -2305,13 +2365,13 @@ function GroupChat({
       )}
       {panel === "project" && checkoutProject && checkoutRoom ? (
         <Modal
-          title={gt`项目与工作树`}
+          title={gt`Project & worktree`}
           close={() => open(null)}
           foot={
             !global && (
               <Button size="sm" onClick={() => void create(checkoutProject.id)}>
                 <Plus />
-                {gt`新建会话`}
+                {gt`New thread`}
               </Button>
             )
           }
@@ -2348,7 +2408,7 @@ function GroupChat({
             jump={jumpTo}
             revise={() => {
               setInfo(false);
-              if (reviewMessage) replyTo(reviewMessage, gt`请修改方案，`);
+              if (reviewMessage) replyTo(reviewMessage, gt`Please revise the proposal,`);
             }}
           />
         )}

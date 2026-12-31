@@ -1,3 +1,4 @@
+import { localProviderText } from "@t3tools/client-runtime/provider-status";
 import { Toolbar } from "@base-ui/react/toolbar";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
@@ -25,7 +26,7 @@ function describeUnavailableInstance(
   if (entry.status === "ready" && entry.isAvailable) {
     return label;
   }
-  const message = entry.snapshot.message?.trim();
+  const message = localProviderText(entry.instanceId, entry.snapshot.message, resolve)?.trim();
   if (message) {
     return resolve(
       entry.status === "error"

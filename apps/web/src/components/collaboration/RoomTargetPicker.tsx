@@ -47,7 +47,7 @@ export function RoomTargetPicker({
       <ComposerControl
         size="xs"
         disabled={disabled}
-        aria-label={gt`关联项目`}
+        aria-label={gt`Linked projects`}
         aria-haspopup="dialog"
         aria-expanded={visible}
         className={target ? "min-w-0 max-w-1/2 shrink" : "min-w-0 max-w-full shrink"}
@@ -61,16 +61,16 @@ export function RoomTargetPicker({
           {target
             ? target.project.title + " / " + target.room.title
             : destination
-              ? gt`重新选择项目`
+              ? gt`Choose another project`
               : linked.length
-                ? gt`自动识别项目 · 已关联 ${{ count: linked.length }}`
-                : gt`自动识别项目`}
+                ? gt`Auto-detect projects · Linked: ${{ count: linked.length }}`
+                : gt`Auto-detect projects`}
         </span>
         <ChevronDown />
       </ComposerControl>
       {visible && (
         <Modal
-          title={gt`关联项目会话`}
+          title={gt`Link project chat`}
           close={() => {
             if (!disabled) setVisible(false);
           }}
@@ -85,16 +85,16 @@ export function RoomTargetPicker({
                 disabled={disabled}
                 onClick={() => void select({ kind: "auto" })}
               >
-                <span className="flex-1 text-left">{gt`自动识别项目`}</span>
+                <span className="flex-1 text-left">{gt`Auto-detect projects`}</span>
                 {!destination && <Check />}
               </Button>
               <p className="px-2 text-xs text-muted-foreground">
-                {gt`自动识别可同时处理多个项目。选择具体会话后，仅下一条消息直接发往该会话。`}
+                {gt`Auto-detect can handle multiple projects at once. If you select a chat, only the next message goes directly to it.`}
               </p>
             </div>
             {!authorized && (
               <div className="flex items-center justify-between gap-2 rounded-md border p-2 text-sm">
-                {gt`关联和转发需要助理调度授权。`}
+                {gt`Linking and forwarding require delegation permissions.`}
                 <Button
                   size="sm"
                   variant="outline"
@@ -102,12 +102,12 @@ export function RoomTargetPicker({
                     setVisible(false);
                     grant();
                   }}
-                >{gt`管理授权`}</Button>
+                >{gt`Manage permissions`}</Button>
               </div>
             )}
             {!!linked.length && (
               <div className="space-y-1">
-                <h3>{gt`已关联`}</h3>
+                <h3>{gt`Linked`}</h3>
                 {linked.map(({ room: r, project: p }) => {
                   const name = p.title + " / " + r.title;
                   const archived = !!p.archivedAt || !!r.archived;
@@ -117,7 +117,7 @@ export function RoomTargetPicker({
                         variant="ghost"
                         disabled={disabled || !authorized || archived}
                         className="h-auto min-w-0 flex-1 justify-start"
-                        aria-label={gt`指定会话 · ${{ name }}`}
+                        aria-label={gt`Target chat · ${{ name }}`}
                         aria-pressed={r.id === destination}
                         onClick={() => void select({ kind: "use", id: r.id })}
                       >
@@ -130,7 +130,7 @@ export function RoomTargetPicker({
                             dir="ltr"
                           >
                             {archived
-                              ? gt`已归档`
+                              ? gt`Archived`
                               : (r.worktreePath ?? r.branch ?? p.workspaceRoot)}
                           </span>
                         </span>
@@ -140,11 +140,11 @@ export function RoomTargetPicker({
                         variant="ghost-muted"
                         size="sm"
                         disabled={disabled}
-                        aria-label={gt`解除关联 · ${{ name }}`}
+                        aria-label={gt`Unlink · ${{ name }}`}
                         onClick={() => void select({ kind: "unlink", id: r.id })}
                       >
                         <Unlink />
-                        {gt`解除关联`}
+                        {gt({ context: "Disconnect a linked project chat" })`Unlink`}
                       </Button>
                     </div>
                   );
@@ -153,7 +153,7 @@ export function RoomTargetPicker({
             )}
             {project ? (
               <div className="space-y-2 border-t pt-4">
-                <Label htmlFor="linked-project">{gt`选择项目`}</Label>
+                <Label htmlFor="linked-project">{gt`Choose project`}</Label>
                 <Select
                   value={project.id}
                   onValueChange={(id) => setProjectId(id)}
@@ -191,10 +191,10 @@ export function RoomTargetPicker({
                   onClick={() => void select({ kind: "create", projectId: project.id })}
                 >
                   <Plus />
-                  {gt`新建并关联`}
+                  {gt`Create and link`}
                 </Button>
                 {!!attachable.length && (
-                  <p className="pt-1 text-xs text-muted-foreground">{gt`关联已有会话`}</p>
+                  <p className="pt-1 text-xs text-muted-foreground">{gt`Link existing chat`}</p>
                 )}
                 {attachable.map((r) => (
                   <Button
@@ -202,7 +202,7 @@ export function RoomTargetPicker({
                     variant="ghost"
                     disabled={disabled || !authorized}
                     className="h-auto w-full justify-start"
-                    aria-label={gt`关联会话 · ${{ title: r.title }}`}
+                    aria-label={gt`Link chat · ${{ title: r.title }}`}
                     onClick={() => void select({ kind: "link", id: r.id })}
                   >
                     <Link2 />
@@ -226,7 +226,7 @@ export function RoomTargetPicker({
                 }}
               >
                 <FolderPlus />
-                {gt`添加项目`}
+                {gt`Add project`}
               </Button>
             )}
           </div>

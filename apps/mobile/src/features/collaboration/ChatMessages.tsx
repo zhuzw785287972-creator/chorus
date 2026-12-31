@@ -11,14 +11,16 @@ import IconChevronRight from "@tabler/icons-react-native/IconChevronRight";
 import IconFileDiff from "@tabler/icons-react-native/IconFileDiff";
 import IconFileText from "@tabler/icons-react-native/IconFileText";
 import {
+  chatSystemNotice,
   displayBody,
+  routedChatMessage,
   planExamples,
   resultSummary,
   type indexGroupMessages,
 } from "@t3tools/client-runtime/collaboration-chat";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type { CollaborationState, Profile } from "@t3tools/contracts/collaboration";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -347,6 +349,7 @@ export function ChatMessage({
   const [expanded, setExpanded] = useState(false);
   const clockTime = useChatClock();
   const navigation = useNavigation();
+  const resolve = useMessages();
   const mine = line.author === "user";
   const person = index.profiles.get(line.author);
   const relay = index.relays.get(line.seq);
@@ -359,7 +362,7 @@ export function ChatMessage({
   const global = !!room.global;
   const reference = line.quote !== null && !relay ? index.messages.get(line.quote) : null;
   const thread = person && index.workThread(person.id, line.seq);
-  const text = displayBody(line);
+  const text = relay?.kind === "routed" ? routedChatMessage(line.body, resolve) : displayBody(line);
   const cases = delivery && !plan ? deliveryRows(text) : undefined;
   const diff =
     delivery && index.plans.get(delivery)?.approval && !index.plans.get(delivery)?.revoked
@@ -377,7 +380,7 @@ export function ChatMessage({
           numberOfLines={2}
           className="mb-1 border-l-2 border-input-border pl-2 text-sm text-foreground-muted"
         >
-          {reference.name + " · " + displayBody(reference)}
+          {(reference.author === "user" ? gt`Me` : reference.name) + " · " + displayBody(reference)}
         </Text>
       ) : null}
       {cases ? (
@@ -494,7 +497,7 @@ export function ChatMessage({
       <View className="items-end" style={{ marginTop: global ? 19 : original ? 0 : 13 }}>
         <Bubble
           label={[
-            line.name,
+            gt`Me`,
             clockTime(line.at),
             text,
             ...line.files.map((f) => (typeof f === "string" ? f : f.name)),
@@ -549,7 +552,7 @@ export function ChatMessage({
     return (
       <View className="items-center px-3" style={{ marginTop: consecutiveSystem ? 2 : 17 }}>
         <Text className="text-center text-[12.5px] leading-[19px] text-foreground-muted">
-          {text}
+          {chatSystemNotice(text, resolve).text}
         </Text>
         {handoff}
         {linked && !handoff ? (

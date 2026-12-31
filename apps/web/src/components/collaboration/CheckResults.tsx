@@ -9,7 +9,7 @@ export function CheckResults({ checks }: { checks: Capture["checks"] }) {
         <details key={check.argv.join(" ")} open={check.exit !== 0}>
           <summary className="cursor-pointer text-foreground">
             {check.argv.join(" ")} ·{" "}
-            {check.exit === null ? gt`无有效退出码` : gt`退出码 ${{ code: check.exit }}`}
+            {check.exit === null ? gt`No valid exit code` : gt`Exit code ${{ code: check.exit }}`}
           </summary>
           <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap">{check.output}</pre>
         </details>

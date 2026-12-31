@@ -90,7 +90,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
                 aria-expanded={showOriginal}
                 onClick={() => setShowOriginal(!showOriginal)}
               >
-                {showOriginal ? gt`收起原文` : gt`查看原始回复`}
+                {showOriginal ? gt`Hide original` : gt`View original response`}
               </button>
             )}
           </div>

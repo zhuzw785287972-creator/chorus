@@ -1,3 +1,4 @@
+import { localProviderText } from "@t3tools/client-runtime/provider-status";
 import { textDirection } from "~/textDirection";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -591,7 +592,7 @@ export function SetupAgentRow({
       ) : phase === "done" ? (
         (provider.compatibilityAdvisory?.message ??
         provider.unavailableReason ??
-        provider.message ??
+        localProviderText(provider.instanceId, provider.message, messages) ??
         null)
       ) : phase === "wait" ? (
         gt`Checking…`

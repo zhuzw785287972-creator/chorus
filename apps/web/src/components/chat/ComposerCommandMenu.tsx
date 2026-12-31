@@ -446,7 +446,7 @@ export function composerSuggestionOptionId(listId: string, itemId: string): stri
 }
 
 const LISTBOX_LABEL_BY_TRIGGER: Record<MenuTriggerKind, string> = {
-  member: msg("群聊成员"),
+  member: msg("Group members"),
   path: msg("Files and folders"),
   "pull-request": msg("Pull requests"),
   "slash-command": msg("Commands"),

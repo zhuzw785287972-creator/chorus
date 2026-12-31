@@ -61,7 +61,7 @@ const fixture = (
 
 it("reviews actual file contents and checks, then explicitly applies and reverts one selected project file", async () => {
   const send = request();
-  await using _screen = await render(fixture(send));
+  await using _screen = await render(fixture(send), { locale: "zh" });
   await open();
   expect(send).toHaveBeenCalledExactlyOnceWith({ ...subject, action: "preview" });
   await expect.element(page.getByText(source.root, { exact: true })).toBeVisible();
@@ -117,7 +117,7 @@ it("keeps the conflict disabled without repeating the same access warning", asyn
       file.state === "conflict" ? { ...file, reason: warning } : file,
     ),
   });
-  await using _screen = await render(fixture(send));
+  await using _screen = await render(fixture(send), { locale: "zh" });
   await open();
   await expect.element(checkbox("conflict.ts")).toBeDisabled();
   expect(page.getByText(warning, { exact: true }).elements()).toHaveLength(1);
@@ -125,7 +125,7 @@ it("keeps the conflict disabled without repeating the same access warning", asyn
 
 it("confirms all selected files together and never applies a conflicting file", async () => {
   const send = request();
-  await using _screen = await render(fixture(send));
+  await using _screen = await render(fixture(send), { locale: "zh" });
   await open();
   await checkbox("freight.ts").click();
   await checkbox("new.txt").click();
@@ -144,7 +144,7 @@ it("confirms all selected files together and never applies a conflicting file", 
 it("clears stale files on a rejected apply and requires new selection after refresh", async () => {
   const send = request();
   send.mockResolvedValueOnce(source).mockResolvedValueOnce("工作树已变化，请重新预览。");
-  await using _screen = await render(fixture(send));
+  await using _screen = await render(fixture(send), { locale: "zh" });
   await open();
   await checkbox("freight.ts").click();
   await button("应用到工作树").click();
@@ -159,7 +159,7 @@ it("clears stale files on a rejected apply and requires new selection after refr
 
 it("blocks changes without write access or while busy, and permits only rollback after revocation", async () => {
   const send = request();
-  await using screen = await render(fixture(send, { canWrite: false }));
+  await using screen = await render(fixture(send, { canWrite: false }), { locale: "zh" });
   await open();
   await expect.element(checkbox("freight.ts")).toBeDisabled();
   await expect.element(checkbox("previous.txt")).toBeDisabled();
@@ -190,7 +190,7 @@ it("keeps long paths, file content and confirmation within a mobile dialog", asy
     checks: [{ argv: ["bun", "test"], exit: 1, output: "failed line\n".repeat(100) }],
     files: [{ ...source.files[0]!, path }, ...source.files],
   });
-  await using _screen = await render(fixture(send));
+  await using _screen = await render(fixture(send), { locale: "zh" });
   await open();
   const dialog = page.getByRole("dialog");
   await checkbox(path).click();
@@ -214,7 +214,7 @@ it("reveals whitespace in a delivery locally with no additional preview or apply
     ...source,
     files: [{ path: "freight.ts", before: "rate();\n", after: "  rate();\n", state: "available" }],
   });
-  await using _screen = await render(fixture(send));
+  await using _screen = await render(fixture(send), { locale: "zh" });
   await open();
   await button("查看全部改动").click();
   await expect.element(button("隐藏空白差异")).toBeVisible();
@@ -255,7 +255,7 @@ it("remembers panel widths per chat and uses the native common width when reques
       document
         .querySelector<HTMLElement>('[data-preview-panel-mode="inline"]')
         ?.style.getPropertyValue("--resizable-width");
-    await using screen = await render(panel("one"));
+    await using screen = await render(panel("one"), { locale: "zh" });
     await expect.poll(width).toBe("380px");
     await screen.rerender(panel("two"));
     await expect.poll(width).toBe("373px");

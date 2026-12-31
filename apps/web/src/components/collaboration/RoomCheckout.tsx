@@ -84,7 +84,10 @@ export function RoomCheckout({
           <Branch project={project} room={room} />
         </ComposerControl>
         {worktreePath && canWrite && !disabled && missing && (
-          <ComposerControl size="xs" onClick={returnToProject}>{gt`返回项目目录`}</ComposerControl>
+          <ComposerControl
+            size="xs"
+            onClick={returnToProject}
+          >{gt`Back to project directory`}</ComposerControl>
         )}
       </>
     );

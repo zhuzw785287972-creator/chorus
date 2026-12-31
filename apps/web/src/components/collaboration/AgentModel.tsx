@@ -74,16 +74,18 @@ export function AgentModel({
     selection.model,
   );
   const unavailable = (entry?: ProviderInstanceEntry) => {
-    if (!entry?.enabled || !entry.isAvailable) return gt`未启用`;
-    if (!entry.installed) return entry.status === "warning" ? gt`等待检测` : gt`未检测到`;
-    if (entry.snapshot.auth.status === "unauthenticated") return gt`需要登录`;
-    if (entry.status === "error") return gt`连接失败`;
-    if (!entry.models.length) return gt`暂无模型`;
-    if (!collaborationAccess(entry.snapshot)) return gt`暂不支持群聊`;
+    if (!entry?.enabled || !entry.isAvailable)
+      return gt({ context: "Agent availability" })`Disabled`;
+    if (!entry.installed)
+      return entry.status === "warning" ? gt`Waiting for detection` : gt`Not detected`;
+    if (entry.snapshot.auth.status === "unauthenticated") return gt`Needs sign-in`;
+    if (entry.status === "error") return gt`Connection failed`;
+    if (!entry.models.length) return gt`No models available`;
+    if (!collaborationAccess(entry.snapshot)) return gt`Group chats aren’t supported yet`;
     return null;
   };
   const inConversation = !!projectId || global;
-  const label = inConversation ? gt`切换会话模型` : gt`选择 Agent 和模型`;
+  const label = inConversation ? gt`Change chat model` : gt`Choose an Agent and model`;
   const traits = (change: (model: ModelSelection) => void) =>
     active &&
     !disabled && (
@@ -115,7 +117,7 @@ export function AgentModel({
               <Button
                 size="icon-sm"
                 variant="ghost-muted"
-                aria-label={gt`取消更改`}
+                aria-label={gt`Cancel changes`}
                 onClick={() => setOpen(false)}
               >
                 <X />
@@ -131,7 +133,7 @@ export function AgentModel({
               {(inConversation || followLabel) && (
                 <Button size="sm" variant="ghost-muted" onClick={() => setPending(null)}>
                   {selected ? <RotateCcw /> : <Check />}
-                  {followLabel ?? gt`跟随助理默认`}
+                  {followLabel ?? gt`Follow assistant default`}
                 </Button>
               )}
               <Button
@@ -141,7 +143,7 @@ export function AgentModel({
                   if (pending !== undefined) onChange(pending);
                   setOpen(false);
                 }}
-              >{gt`完成`}</Button>
+              >{gt`Done`}</Button>
             </footer>
           </div>
         )}
@@ -173,16 +175,18 @@ export function AgentModel({
         getProviderSubtitle={(entry) =>
           unavailable(entry) ??
           (global
-            ? gt`全局对话`
+            ? gt`Global chats`
             : entry.snapshot.collaborationAccess === "brief"
-              ? gt`文字与指定文件`
-              : gt`项目只读`)
+              ? gt`Text and selected files`
+              : gt`Read-only project access`)
         }
         getModelDisabledReason={(id, slug) => {
           const entry = entries.find((e) => e.instanceId === id);
           const reason = unavailable(entry);
           if (reason) return reason;
-          return entry?.models.some((m) => m.slug === slug) ? null : gt`本机未提供该模型`;
+          return entry?.models.some((m) => m.slug === slug)
+            ? null
+            : gt`This model isn’t available on this computer`;
         }}
       />
       {traits(onChange)}
@@ -197,8 +201,8 @@ export function ResetModel({ reset, disabled = false }: { reset: () => void; dis
       className="@max-[300px]/composer-surface:hidden"
       variant="ghost-muted"
       disabled={disabled}
-      aria-label={gt`跟随助理默认设置`}
-      title={gt`跟随助理默认设置`}
+      aria-label={gt`Use the assistant’s default settings`}
+      title={gt`Use the assistant’s default settings`}
       onClick={reset}
     >
       <RotateCcw />

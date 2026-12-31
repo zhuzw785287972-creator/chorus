@@ -22,6 +22,7 @@ import {
   createChatDraftSync,
   showsRoomAlert,
   indexGroupMessages,
+  localizeChatTitles,
   recentGlobalChat,
 } from "@t3tools/client-runtime/collaboration-chat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -245,7 +246,8 @@ function Workspace({
     const before = drafts.get(key);
     if (draft) drafts.set(key, draft);
     else drafts.delete(key);
-    if (local && !draft?.adjust && (draft?.text !== before?.text || before?.adjust))
+    const textChanged = draft?.text !== before?.text;
+    if (local && !draft?.adjust && (textChanged || before?.adjust))
       sync.edit(key, draft?.text || (!key && draft ? "" : null));
     setDraftView(new Map(drafts));
   };
@@ -276,7 +278,8 @@ function Workspace({
       })
     : null;
   const query = useEnvironmentQuery(feed);
-  const data = allowed ? (query.data ?? history?.previous) : undefined;
+  const snapshot = allowed ? (query.data ?? history?.previous) : undefined;
+  const data = snapshot ? localizeChatTitles(snapshot, m) : undefined;
   const draftFeed = useEnvironmentQuery(
     allowed && operate && !panel && data?.draftSync
       ? serverEnvironment.collaborationDrafts({ environmentId, input: {} })
@@ -590,7 +593,7 @@ function Workspace({
             if (query.error) return query.refresh();
             const first = data.messages[0];
             if (first && data.hasOlderMessages && query.data)
-              setHistory({ window: { before: first.seq }, previous: data });
+              setHistory({ window: { before: first.seq }, previous: query.data });
           }}
         />
       ) : (
@@ -889,7 +892,12 @@ function People({
         <ListRow
           label={p.name}
           leading={<Face person={p} size={32} />}
-          description={[p.role !== p.name && p.role, ...(p.tags ?? [])].filter(Boolean).join(" · ")}
+          description={[
+            p.role !== p.name && (p.lead && p.role === "助理" ? gt`Assistant` : p.role),
+            ...(p.tags ?? []),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           onPress={() => open({ panel: "edit", person: p.id })}
         />
         {current ? (

@@ -1,3 +1,4 @@
+import { type M, msg } from "gt-i18n";
 import type { Root } from "mdast";
 export { createChatDraftSync } from "./chatDraftSync.ts";
 import type { ProjectGroup } from "./state/projectGrouping.ts";
@@ -5,6 +6,7 @@ import { resolveThreadListSection } from "./state/threadList.ts";
 import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentProject } from "./state/models.ts";
 import {
+  briefAttachmentError,
   briefSnapshotText,
   snapshotLengthError,
   type CollaborationState,
@@ -84,6 +86,17 @@ export function resultSummary(report: ReturnType<typeof parseDeliveryRows>) {
   };
 }
 
+const snapshotErrors = {
+  unsupported: msg(
+    "This recipient only accepts small UTF-8 text files such as TXT, MD, or JSON. Remove images and other formats or switch Agents.",
+  ),
+  tooLarge: msg("This file exceeds the 2 MiB snapshot limit. Reduce its size and try again."),
+};
+
+export function chatSnapshotFileError(file: Parameters<typeof briefAttachmentError>[0]) {
+  return briefAttachmentError(file, snapshotErrors);
+}
+
 export async function validateChatSnapshotFiles<FileType extends { name: string }>(
   files: readonly FileType[],
   prompt: string,
@@ -91,7 +104,7 @@ export async function validateChatSnapshotFiles<FileType extends { name: string 
 ) {
   const snapshots = [];
   for (const file of files) {
-    const error = "当前收件人仅支持 UTF-8 文本附件，请检查文件编码。";
+    const error = msg("This recipient only accepts UTF-8 text files. Check the file encoding.");
     try {
       const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
         await bytes(file),
@@ -102,7 +115,11 @@ export async function validateChatSnapshotFiles<FileType extends { name: string 
       return error;
     }
   }
-  return snapshotLengthError(briefSnapshotText(prompt, snapshots).length);
+  return snapshotLengthError(briefSnapshotText(prompt, snapshots).length)
+    ? msg(
+        "The message and file snapshots exceed the model’s input limit. Reduce the file size and try again.",
+      )
+    : null;
 }
 
 export function workReplyThread(
@@ -273,6 +290,39 @@ export function indexGroupMessages(data: CollaborationState) {
   };
 }
 
+// 只在展示时解析服务端生成的群通知，原文仍用于历史记录和成员匹配。
+export function chatSystemNotice(body: string, resolve: M): { text: string; invited?: string } {
+  const invitation = /^(?:(.+?) 邀请|你邀请) (.+) 加入群聊$/u.exec(body);
+  const name = invitation?.[2];
+  if (name) {
+    const inviter = invitation?.[1];
+    return {
+      invited: name,
+      text: inviter
+        ? resolve(msg`${{ inviter }} invited ${{ name }} to the group chat`)
+        : resolve(msg`You invited ${{ name }} to the group chat`),
+    };
+  }
+  const removed = /^你将 (.+) 移出群聊$/u.exec(body)?.[1];
+  if (removed) return { text: resolve(msg`You removed ${{ name: removed }} from the group chat`) };
+  const updated = /^你更新了 (.+) 的资料范围，下次使用新会话。$/u.exec(body)?.[1];
+  if (updated)
+    return {
+      text: resolve(
+        msg`You updated access for ${{ name: updated }}. Their next assignment will start a new session.`,
+      ),
+    };
+  return { text: body };
+}
+
+export function routedChatMessage(body: string, resolve: M) {
+  const created = /^已新建项目会话「(.+)」并转交需求。$/u.exec(body)?.[1];
+  if (created)
+    return resolve(msg`Created project chat “${{ name: created }}” and forwarded your request.`);
+  const linked = /^已将补充要求转交原会话「(.+)」。$/u.exec(body)?.[1];
+  return linked ? resolve(msg`Forwarded your follow-up to “${{ name: linked }}”.`) : body;
+}
+
 export function displayBody(m: CollaborationState["messages"][number]) {
   const latest = m.edits?.at(-1);
   if (!latest) return m.body;
@@ -307,6 +357,16 @@ export function roomRecipients<T extends Person>(text: string, byName: readonly 
 }
 
 type Room = CollaborationState["rooms"][number];
+
+// 服务端保留原始标题，只有尚未命名的会话跟随当前客户端语言。
+export function localizeChatTitles(state: CollaborationState, resolve: M): CollaborationState {
+  if (!state.rooms.some((room) => room.defaultTitle)) return state;
+  const title = resolve(msg("New chat"));
+  return {
+    ...state,
+    rooms: state.rooms.map((room) => (room.defaultTitle ? { ...room, title } : room)),
+  };
+}
 
 // 每个连接单独记住已观察的序号。派工期间保留最新回报，待群聊空闲再提醒。
 export function createRoomAlerts() {

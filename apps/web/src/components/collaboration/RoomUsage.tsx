@@ -52,14 +52,18 @@ export function UsageControl({
 }) {
   const gt = useGT();
   const [scope, setScope] = useState<Scope | null>(null);
-  const scopes = { current: gt`当前会话`, linked: gt`当前会话及关联派工`, all: gt`所有会话` };
+  const scopes = {
+    current: gt`Current chat`,
+    linked: gt`Current chat and linked assignments`,
+    all: gt`All chats`,
+  };
   const [group, setGroup] = useState<UsageGroup>("agent");
   const groups = {
-    agent: gt`按 Agent`,
-    project: gt`按项目`,
-    model: gt`按模型`,
-    day: gt`按日期`,
-    turn: gt`每轮详情`,
+    agent: gt`By Agent`,
+    project: gt`By project`,
+    model: gt`By model`,
+    day: gt`By date`,
+    turn: gt`Turn details`,
   };
   return (
     <>
@@ -69,15 +73,15 @@ export function UsageControl({
         onClick={() => setScope(!room ? "all" : global ? "linked" : "current")}
       >
         <ChartColumn />
-        {gt`用量统计`}
+        {gt`Usage statistics`}
       </Button>
       {scope && (
-        <Modal size="report" title={gt`用量统计`} close={() => setScope(null)}>
+        <Modal size="report" title={gt`Usage statistics`} close={() => setScope(null)}>
           <div className="@container grid min-w-0 grid-cols-1 gap-3 text-sm">
             <div className="grid grid-cols-1 gap-2 @sm:grid-cols-2">
               <div className="min-w-0">
                 <Select value={scope} onValueChange={(value) => value && setScope(value)}>
-                  <SelectTrigger aria-label={gt`统计范围`}>
+                  <SelectTrigger aria-label={gt`Usage scope`}>
                     <SelectValue>{scopes[scope]}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup alignItemWithTrigger={false}>
@@ -89,7 +93,7 @@ export function UsageControl({
               </div>
               <div className="min-w-0">
                 <Select value={group} onValueChange={(value) => value && setGroup(value)}>
-                  <SelectTrigger aria-label={gt`分组方式`}>
+                  <SelectTrigger aria-label={gt`Group by`}>
                     <SelectValue>{groups[group]}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup alignItemWithTrigger={false}>
@@ -104,11 +108,11 @@ export function UsageControl({
             </div>
             <div className="text-pretty text-xs text-muted-foreground">
               {scope === "linked"
-                ? gt`含当前全局对话和项目会话在本次关联期间的全部活动。`
+                ? gt`Includes all activity in the global chat and project chats while they’re linked.`
                 : scope === "all"
-                  ? gt`含已归档和回收站中的协作会话。`
-                  : gt`仅统计当前会话，不含其他会话的派工。`}
-              <div>{gt`仅计各 Agent 自身回报的 Token。总输入含缓存，输出含推理。`}</div>
+                  ? gt`Includes archived collaboration chats and those in Trash.`
+                  : gt`Only includes this chat. Assignments in other chats are excluded.`}
+              <div>{gt`Only tokens reported by each Agent are counted. Total input includes cached tokens. Output includes reasoning tokens.`}</div>
             </div>
             <UsageReport key={scope} room={room} scope={scope} request={request} group={group} />
           </div>
@@ -158,12 +162,12 @@ function UsageReport({
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span role="status">
           {pending
-            ? gt`正在读取用量…`
+            ? gt`Loading usage…`
             : next !== null
-              ? gt`统计未完成，仅含已加载的 ${{ n: entries.length }} 次执行。`
+              ? gt`Incomplete totals. Runs loaded so far: ${{ n: entries.length }}.`
               : entries.length
-                ? gt`已统计 ${{ n: entries.length }} 次执行`
-                : !page?.error && gt`暂无执行记录`}
+                ? gt`Runs counted: ${{ n: entries.length }}`
+                : !page?.error && gt`No runs yet`}
         </span>
         {!pending && page?.error && (
           <span role="alert" className="text-destructive-foreground">
@@ -176,13 +180,13 @@ function UsageReport({
             variant="outline"
             disabled={pending}
             onClick={() => setCursor({ before: next })}
-          >{gt`加载更早记录`}</Button>
+          >{gt`Load earlier records`}</Button>
         )}
         <Button
           size="icon-sm"
           variant="ghost-muted"
           className="ml-auto"
-          aria-label={gt`刷新用量`}
+          aria-label={gt`Refresh usage`}
           disabled={pending}
           onClick={() => setCursor({})}
         >
@@ -193,9 +197,9 @@ function UsageReport({
         <>
           <div className="grid grid-cols-1 gap-2 rounded-lg bg-muted/50 p-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] @lg:items-center">
             <div className="font-medium">
-              {gt`已回报合计`}
+              {gt`Reported total`}
               {!!total.incomplete && (
-                <div className="text-xs text-warning-foreground">{gt`${{ n: total.incomplete }} 条用量不完整`}</div>
+                <div className="text-xs text-warning-foreground">{gt`Incomplete usage records: ${{ n: total.incomplete }}`}</div>
               )}
             </div>
             <Metrics stats={total} />
@@ -213,17 +217,17 @@ function Metrics({ stats }: { stats: ReturnType<typeof collaborationUsage>["tota
   return (
     <dl className="grid grid-cols-2 gap-2 tabular-nums @sm:grid-cols-4 @lg:text-right">
       {[
-        [gt`未缓存输入`, stats.uncached],
-        [gt`总输入`, stats.input],
+        [gt({ context: "Token usage metric" })`Uncached input`, stats.uncached],
+        [gt`Total input`, stats.input],
         [
-          gt`缓存命中率`,
+          gt`Cache hit rate`,
           stats.input === 0
-            ? gt`无输入`
+            ? gt`No input`
             : stats.hitRate === null
               ? null
               : formatPercent(stats.hitRate, 1, locale),
         ],
-        [gt`输出`, stats.output],
+        [gt`Output`, stats.output],
       ].map(([label, value]) => (
         <div key={label}>
           <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -234,7 +238,7 @@ function Metrics({ stats }: { stats: ReturnType<typeof collaborationUsage>["tota
                 render={<span>{formatTokens(value, locale)}</span>}
               />
             ) : (
-              (value ?? gt`未知`)
+              (value ?? gt`Unknown`)
             )}
           </dd>
         </div>
@@ -264,24 +268,24 @@ function UsageRows({
               entry.name
             ) : group === "project" ? (
               entry.global ? (
-                gt`全局对话`
+                gt`Global chats`
               ) : (
                 entry.project
               )
             ) : group === "turn" ? (
               <>
-                {entry.name} · {model ?? gt`模型未回报`}
+                {entry.name} · {model ?? gt`Model not reported`}
                 <div className="text-xs text-muted-foreground">
                   {formatFullTimestamp(entry.created, "locale")} ·{" "}
-                  {entry.global ? gt`全局对话` : entry.project} / {entry.title} #{entry.source}
+                  {entry.global ? gt`Global chats` : entry.project} / {entry.title} #{entry.source}
                   {receipt && " · " + receipt.instanceId}
                 </div>
               </>
             ) : (
-              (key ?? gt`模型未回报`)
+              (key ?? gt`Model not reported`)
             )}
             {!!stats.incomplete && (
-              <div className="text-xs text-warning-foreground">{gt`用量不完整`}</div>
+              <div className="text-xs text-warning-foreground">{gt`Incomplete usage`}</div>
             )}
           </div>
           <Metrics stats={stats} />
@@ -292,7 +296,7 @@ function UsageRows({
           variant="ghost-muted"
           size="sm"
           onClick={() => setLimit(limit + 40)}
-        >{gt`显示更多`}</Button>
+        >{gt`Show more`}</Button>
       )}
     </div>
   );

@@ -66,7 +66,10 @@ export function useRoomDrafts(scope: string, company: ReturnType<typeof useCompa
   const warn = useEffectEvent(() => {
     if (warned.current) return;
     warned.current = true;
-    toastManager.add({ type: "error", title: gt`无法读写本机草稿，请在关闭前保留内容。` });
+    toastManager.add({
+      type: "error",
+      title: gt`Can’t access local drafts. Save a copy before closing.`,
+    });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 读取本机草稿时不覆盖当前窗口已经输入的内容。
   useEffect(() => {
@@ -168,8 +171,8 @@ export function useRoomDrafts(scope: string, company: ReturnType<typeof useCompa
           type: "warning",
           title:
             why === "conflict"
-              ? gt`另一台设备也编辑了草稿。请核对本机内容后再继续编辑。`
-              : gt`草稿未同步，请保留本机内容并检查连接。`,
+              ? gt`This draft was also edited on another device. Review your local copy before continuing.`
+              : gt`Draft not synced. Keep a local copy and check your connection.`,
         }),
     });
     // 仅接管老版本尚未共享的草稿，已清空的版本也以电脑端记录为准。

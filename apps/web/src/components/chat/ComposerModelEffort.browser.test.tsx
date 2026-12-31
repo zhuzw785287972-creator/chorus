@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
@@ -165,3 +166,60 @@ it("moves between effort and option rows with arrow keys in a thread pop-out", a
   await press("ArrowUp");
   expect(popoutWindow.document.activeElement?.textContent).toContain("High");
 });
+
+it.each([
+  ["en", "Reasoning effort", "Medium", "High"],
+  ["zh", "推理强度", "中", "高"],
+] as const)(
+  "shows local Grok effort in %s in both the trigger and the menu",
+  async (locale, title, medium, high) => {
+    const traits: TraitsSelectionInput = {
+      provider: ProviderDriverKind.make("cursor"),
+      instanceId: ProviderInstanceId.make("grok-local"),
+      model: "grok",
+      modelOptions: [{ id: "effort", value: "medium" }],
+      models: [
+        {
+          slug: "grok",
+          name: "Grok",
+          isCustom: false,
+          capabilities: createModelCapabilities({
+            optionDescriptors: [
+              {
+                id: "effort",
+                label: "推理强度",
+                role: "reasoning",
+                type: "select",
+                options: [
+                  { id: "medium", label: "中" },
+                  { id: "high", label: "高" },
+                ],
+              },
+            ],
+          }),
+        },
+      ],
+      onModelOptionsChange: (options) => {
+        changed = options;
+      },
+    };
+    let changed: ReadonlyArray<ProviderOptionSelection> | undefined;
+    function Picker() {
+      const resolve = useMessages();
+      return (
+        <>
+          <p role="status">{describeComposerEffort(traits, "label", "sm", resolve).detail}</p>
+          <ComposerEffortColumn traits={traits} />
+        </>
+      );
+    }
+    await using screen = await render(<Picker />, { router: false, locale });
+    await expect.element(screen.getByRole("status")).toHaveTextContent(medium);
+    const levels = screen.getByRole("radiogroup", { name: title });
+    await expect
+      .element(levels.getByRole("radio", { name: medium }))
+      .toHaveAttribute("aria-checked", "true");
+    await userEvent.click(levels.getByRole("radio", { name: high }));
+    expect(changed).toEqual([{ id: "effort", value: "high" }]);
+  },
+);

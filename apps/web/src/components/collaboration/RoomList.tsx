@@ -165,12 +165,12 @@ export function RoomList({
     const titleNode = (wrap: boolean) => (
       <>
         {r.pinned && live && (
-          <Pin size={12} aria-label={gt`已置顶`} className="text-muted-foreground" />
+          <Pin size={12} aria-label={gt`Pinned`} className="text-muted-foreground" />
         )}
         {r.unread && (
           <span
             role="img"
-            aria-label={gt`未读`}
+            aria-label={gt`Unread`}
             className="size-1.5 shrink-0 rounded-full bg-info-foreground"
           />
         )}
@@ -185,7 +185,7 @@ export function RoomList({
               }
             >
               {!!hasDraft && (
-                <span className="mr-1 text-xs text-warning-foreground">{gt`草稿`}</span>
+                <span className="mr-1 text-xs text-warning-foreground">{gt`Draft`}</span>
               )}
               {title}
             </span>
@@ -194,7 +194,7 @@ export function RoomList({
         {!!r.pending && (
           <span
             role="img"
-            aria-label={gt`待确认 ${{ count: r.pending }}`}
+            aria-label={gt`Pending approval: ${{ count: r.pending }}`}
             className="size-1.5 shrink-0 rounded-full bg-warning-foreground"
           />
         )}
@@ -209,17 +209,17 @@ export function RoomList({
         }
       >
         {!connected ? (
-          <small>{gt`离线`}</small>
+          <small>{gt`Offline`}</small>
         ) : active.has(r.id) ? (
           <small className={s.running}>
             <CircleDot size={13} />
-            {gt`工作中`}
+            {gt`Working`}
           </small>
         ) : trash && selection ? null : trash ? (
-          <small>{gt`恢复`}</small>
+          <small>{gt({ context: "Restore an archived or deleted chat" })`Restore`}</small>
         ) : (
           <small>
-            {later && <Clock size={12} aria-label={gt`稍后处理`} />}
+            {later && <Clock size={12} aria-label={gt`Snooze`} />}
             {later ? time(later) : r.lastAt ? time(r.lastAt) : ""}
           </small>
         )}
@@ -243,7 +243,7 @@ export function RoomList({
       >
         {selection && (
           <Checkbox
-            aria-label={gt`选择 · ${{ title }}`}
+            aria-label={gt`Select · ${{ title }}`}
             checked={!!checked}
             onCheckedChange={() => choose(r.id)}
           />
@@ -251,7 +251,7 @@ export function RoomList({
         <button
           disabled={trash && !operate}
           aria-current={room === r.id && !selection ? "page" : undefined}
-          aria-label={trash && !selection ? gt`恢复会话 · ${{ title }}` : title}
+          aria-label={trash && !selection ? gt`Restore chat · ${{ title }}` : title}
           className={
             s.plain +
             " " +
@@ -291,7 +291,7 @@ export function RoomList({
               size="icon-sm"
               variant="ghost-muted"
 
-              aria-label={gt`会话操作 · ${{ title }}`}
+              aria-label={gt`Chat actions · ${{ title }}`}
               aria-haspopup="menu"
               onClick={(event) => void showMenu(event, [r])}
             >
@@ -338,8 +338,8 @@ export function RoomList({
         {parts.pinned.map(entry)}
         {parts.working.map(render)}
         {parts.active.map(entry)}
-        {sub("later", gt`稍后处理`, parts.snoozed)}
-        {sub("done", gt`已完成`, parts.settled)}
+        {sub("later", gt`Snooze`, parts.snoozed)}
+        {sub("done", gt`Completed`, parts.settled)}
       </>
     );
   };
@@ -358,7 +358,7 @@ export function RoomList({
           <Checkbox
             checked={!!rooms.length && selected.length === rooms.length}
             indeterminate={!!selected.length && selected.length !== rooms.length}
-            aria-label={gt`全选`}
+            aria-label={gt`Select all`}
             onCheckedChange={(checked) => setSelection(checked ? rooms.map((r) => r.id) : [])}
           />
           <Button
@@ -369,12 +369,12 @@ export function RoomList({
             aria-haspopup="menu"
             onClick={(event) => void showMenu(event, selected)}
           >
-            {gt`批量操作 (${{ count: selected.length }})`} <ChevronDown />
+            {gt`Actions (${{ count: selected.length }})`} <ChevronDown />
           </Button>
           <Button
             size="icon-sm"
             variant="ghost-muted"
-            aria-label={gt`取消多选`}
+            aria-label={gt`Cancel selection`}
             onClick={() => setSelection(null)}
           >
             <X />
@@ -388,8 +388,8 @@ export function RoomList({
                 <Button
                   size="icon-sm"
                   variant="ghost-muted"
-                  aria-label={gt`管理会话`}
-                  title={gt`管理会话`}
+                  aria-label={gt`Manage chats`}
+                  title={gt`Manage chats`}
                 />
               }
             >
@@ -402,12 +402,12 @@ export function RoomList({
                   onCheckedChange={(checked) =>
                     void updateClientSettings({ sidebarWorkingShelfEnabled: checked })
                   }
-                >{gt`工作中优先`}</MenuCheckboxItem>
+                >{gt`Active first`}</MenuCheckboxItem>
               )}
               {operate && (
                 <MenuItem disabled={!rooms.length} onClick={() => setSelection([])}>
                   <CheckSquare />
-                  {gt`多选会话`}
+                  {gt`Select chats`}
                 </MenuItem>
               )}
               {live && operate && (
@@ -421,29 +421,29 @@ export function RoomList({
                   }
                 >
                   <CheckCheck />
-                  {gt`全部标为已读`}
+                  {gt`Mark all as read`}
                 </MenuItem>
               )}
               <MenuSeparator />
               {!live && (
                 <MenuItem onClick={() => setView("live")}>
                   <ArrowLeft />
-                  {gt`返回对话`}
+                  {gt`Back to chats`}
                 </MenuItem>
               )}
               {view !== "archive" && (
                 <MenuItem onClick={() => setView("archive")}>
                   <Archive />
-                  {gt`已归档 (${{ archiveCount }})`}
+                  {gt`Archived (${{ archiveCount }})`}
                 </MenuItem>
               )}
               {!trash && (
                 <MenuItem onClick={() => setView("trash")}>
                   <Trash2 />
-                  {gt`回收站 (${{ trashCount }})`}
+                  {gt`Trash (${{ trashCount }})`}
                 </MenuItem>
               )}
-              {live && operate && <MenuItem onClick={clean}>{gt`清理空白会话…`}</MenuItem>}
+              {live && operate && <MenuItem onClick={clean}>{gt`Clean up empty chats…`}</MenuItem>}
             </MenuPopup>
           </Menu>
         </>
@@ -464,11 +464,11 @@ export function RoomList({
                   size="sm"
                   variant="ghost"
                   className="w-full justify-start"
-                  title={gt`返回对话`}
+                  title={gt`Back to chats`}
                   onClick={() => setView("live")}
                 >
                   <ArrowLeft />
-                  {trash ? gt`回收站` : gt`已归档`}
+                  {trash ? gt`Trash` : gt`Archived`}
                 </Button>
               )}
               <div className={s.fill + " " + s.y}>
@@ -482,7 +482,7 @@ export function RoomList({
                     )
                   ) : (
                     <p className="p-4 text-center text-xs text-muted-foreground">
-                      {trash ? gt`回收站为空` : gt`暂无归档会话`}
+                      {trash ? gt`Trash is empty` : gt`No archived chats`}
                     </p>
                   )
                 ) : (
@@ -493,7 +493,7 @@ export function RoomList({
                         aria-expanded={!collapsed.includes("global")}
                         onClick={() => toggle("global")}
                       >
-                        {gt`全局对话`}
+                        {gt`Global chats`}
                         {collapsed.includes("global") ? (
                           <ChevronRight size={13} />
                         ) : (
@@ -507,8 +507,8 @@ export function RoomList({
                               <Button
                                 size="xs"
                                 variant="ghost-muted"
-                                aria-label={gt`待我确认 (${{ count: approvals.length }})`}
-                                title={gt`待我确认`}
+                                aria-label={gt`Awaiting my approval (${{ count: approvals.length }})`}
+                                title={gt`Awaiting my approval`}
                               />
                             }
                           >
@@ -529,7 +529,7 @@ export function RoomList({
                                   <span className="truncate">{plan.title}</span>
                                   <span className="truncate text-xs text-muted-foreground">
                                     {projects.find((p) => p.id === r.projectId)?.title ??
-                                      gt`项目会话`}{" "}
+                                      gt`Project chats`}{" "}
                                     · {r.title}
                                   </span>
                                 </span>
@@ -541,7 +541,7 @@ export function RoomList({
                       <Button
                         variant="ghost-muted"
                         size="icon-sm"
-                        aria-label={gt`新建全局对话`}
+                        aria-label={gt`New global chat`}
                         onClick={() => selectRoom("")}
                       >
                         <Plus />
@@ -560,26 +560,26 @@ export function RoomList({
                               (!room ? " " + s.active : "")
                             }
                             aria-current={!room ? "page" : undefined}
-                            aria-label={gt`新对话`}
+                            aria-label={gt`New chat`}
                             onContextMenu={(event) => void showDraftMenu(event)}
                             onKeyDown={openContextMenuFromKeyboard}
                             onClick={() => selectRoom("")}
                           >
                             <span className={s.row}>
                               <MessageCircle size={15} />
-                              <span className={s.fill + " " + s.cut}>{gt`新对话`}</span>
-                              <small>{hasDraft ? gt`草稿` : !room ? gt`刚刚` : null}</small>
+                              <span className={s.fill + " " + s.cut}>{gt`New chat`}</span>
+                              <small>{hasDraft ? gt`Draft` : !room ? gt`Just now` : null}</small>
                             </span>
                           </button>
                         )}
                       </>
                     )}
                     <div className="mt-4.5 flex items-center justify-between pr-0.5 pl-2.25 text-xs font-semibold text-muted-foreground">
-                      {gt`项目`}
+                      {gt`Projects`}
                       <Button
                         size="icon-sm"
                         variant="ghost-muted"
-                        aria-label={gt`添加项目`}
+                        aria-label={gt`Add project`}
                         onClick={addProject}
                       >
                         <FolderPlus />
@@ -610,7 +610,7 @@ export function RoomList({
                                 <Button
                                   variant="ghost-muted"
                                   size="icon-sm"
-                                  aria-label={gt`${{ project: p.title }} 新建会话`}
+                                  aria-label={gt`New chat in ${{ project: p.title }}`}
                                   onClick={() => void create(p.id)}
                                 >
                                   <Plus />
@@ -663,7 +663,7 @@ function RoomRow({
       case "projectIcon":
         return project ? <ProjectFavicon project={project} className="size-4" /> : icon;
       case "projectName":
-        return room.global ? gt`全局对话` : project?.title;
+        return room.global ? gt`Global chats` : project?.title;
       case "environment":
         return t.form === "compact" && environment ? (
           <Monitor size={13} aria-label={environment} />

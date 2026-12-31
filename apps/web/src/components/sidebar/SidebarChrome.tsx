@@ -367,7 +367,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({ leading }: { leadi
           <SidebarMenuItem className="min-w-0 flex-1">{leading}</SidebarMenuItem>
           <SidebarMenuItem>
             <Menu>
-              <MenuTrigger render={<SidebarMenuButton aria-label={gt`更多工具`} size="icon" />}>
+              <MenuTrigger render={<SidebarMenuButton aria-label={gt`More tools`} size="icon" />}>
                 <Ellipsis />
               </MenuTrigger>
               <MenuPopup align="end" side="top">

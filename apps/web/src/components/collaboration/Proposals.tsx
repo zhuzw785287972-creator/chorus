@@ -63,7 +63,7 @@ export function Proposal({
         type="button"
         className={s.planTitle}
         onClick={show}
-        aria-label={gt`查看方案`}
+        aria-label={gt`View proposal`}
         aria-description={plan.title}
       >
         <FileText size={18} className="text-muted-foreground" />
@@ -74,12 +74,12 @@ export function Proposal({
           data-pending={pending || undefined}
         >
           {plan.replacedBy
-            ? gt`已有新版`
+            ? gt`New version available`
             : plan.revoked
-              ? gt`已撤销`
+              ? gt`Revoked`
               : pending
-                ? gt`待你确认`
-                : gt`已确认`}
+                ? gt`Awaiting your approval`
+                : gt`Approved`}
         </span>
         <ChevronRight size={14} className="text-muted-foreground" />
       </button>
@@ -103,11 +103,11 @@ export function Proposal({
             <div className="flex flex-wrap justify-end gap-2.5">
               <Button variant="outline" size="lg" onClick={revise}>
                 <Pencil />
-                {gt`提出修改`}
+                {gt({ context: "Ask for a revised proposal" })`Request changes`}
               </Button>
               <Button size="lg" onClick={show}>
                 <Check />
-                {gt`确认并开发`}
+                {gt`Approve and develop`}
               </Button>
             </div>
           )}
@@ -129,7 +129,7 @@ export function DeliveryLink({
       <div className={s.planCard}>
         <div className="flex items-center gap-2 font-semibold">
           <ListChecks size={17} className="text-muted-foreground" />
-          {gt`验证结果`}
+          {gt`Verification results`}
           <span
             className={
               "ml-auto rounded-full bg-muted px-2 py-1 text-xs " +
@@ -165,7 +165,7 @@ export function DeliveryLink({
           <span className="min-w-0 flex-1 text-left text-xs wrap-anywhere text-muted-foreground">
             {summary.columns}
           </span>
-          {gt`查看交付差异`}
+          {gt`View delivery diff`}
           <ChevronRight size={14} />
         </button>
       </div>
@@ -173,7 +173,7 @@ export function DeliveryLink({
   return (
     <button type="button" className={s.relay} onClick={show}>
       <FileDiff size={16} />
-      <strong className="flex-1">{gt`查看交付差异`}</strong>
+      <strong className="flex-1">{gt`View delivery diff`}</strong>
       <ChevronRight size={15} className="text-muted-foreground" aria-hidden />
     </button>
   );
@@ -232,29 +232,33 @@ export function ProposalPanel({
     <ReviewPanel
       room={data.room}
       compact={compact}
-      title={pending ? gt`确认方案` : gt`方案详情`}
+      title={pending ? gt`Approve proposal` : gt`Proposal details`}
       close={close}
       foot={
         canAct && (p.approval || pending) ? (
           p.approval ? (
             <>
-              <InlineButton onClick={() => jump(p.approval!)}>{gt`查看确认记录`}</InlineButton>
+              <InlineButton
+                onClick={() => jump(p.approval!)}
+              >{gt`View approval history`}</InlineButton>
               {!p.revoked && !p.replacedBy && (
                 <Button
                   size="sm"
                   className="ml-auto"
                   variant="ghost-muted"
                   onClick={() => void act("revokePlan")}
-                >{gt`撤销开发授权`}</Button>
+                >{gt`Revoke development permission`}</Button>
               )}
             </>
           ) : (
             <>
               <div className="mb-1 flex w-full items-center gap-2 text-xs text-muted-foreground">
                 <ShieldCheck className="size-4 shrink-0" />
-                {gt`确认后在独立工作区开发。应用到项目工作树前，会再次请你确认。`}
+                {gt`After approval, development takes place in an isolated workspace. You’ll be asked again before changes are applied to the project worktree.`}
               </div>
-              <Button variant="secondary" size="lg" onClick={revise}>{gt`提出修改`}</Button>
+              <Button variant="secondary" size="lg" onClick={revise}>{gt({
+                context: "Ask for a revised proposal",
+              })`Request changes`}</Button>
               {data.enabled ? (
                 <Button
                   className="flex-1"
@@ -263,7 +267,7 @@ export function ProposalPanel({
                   onClick={() => void act("approve")}
                 >
                   <Check />
-                  {gt`确认方案并开始开发`}
+                  {gt`Approve proposal and start development`}
                 </Button>
               ) : (
                 <Button
@@ -272,7 +276,7 @@ export function ProposalPanel({
                     close();
                     open("company");
                   }}
-                >{gt`先授权助理调度`}</Button>
+                >{gt`Authorize delegation first`}</Button>
               )}
             </>
           )
@@ -287,7 +291,7 @@ export function ProposalPanel({
             <InlineButton
               data-link=""
               onClick={() => jump(p.replacedBy!)}
-            >{gt`查看新版`}</InlineButton>
+            >{gt`View latest version`}</InlineButton>
           ) : (
             <span
               className={
@@ -296,7 +300,7 @@ export function ProposalPanel({
                   : "rounded-md bg-muted px-2 py-1 text-xs"
               }
             >
-              {p.revoked ? gt`已撤销` : p.approval ? gt`已确认` : gt`待你确认`}
+              {p.revoked ? gt`Revoked` : p.approval ? gt`Approved` : gt`Awaiting your approval`}
             </span>
           )}
         </header>
@@ -310,7 +314,7 @@ export function ProposalPanel({
           <ChatMarkdown text={p.body} cwd={relayed ? undefined : p.root} lineBreaks />
         </div>
         <dl className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm [&_dd]:mb-2 [&_dt]:font-medium [&_dt]:text-foreground">
-          <dt className="text-muted-foreground">{gt`改动范围`}</dt>
+          <dt className="text-muted-foreground">{gt`Scope of changes`}</dt>
           <dd>
             {p.files.map((f) => (
               <code className="flex items-start gap-2 py-1 text-xs" key={f}>
@@ -321,7 +325,7 @@ export function ProposalPanel({
           </dd>
           {!!p.inputs?.length && (
             <>
-              <dt className="text-muted-foreground">{gt`只读依赖`}</dt>
+              <dt className="text-muted-foreground">{gt`Read-only dependencies`}</dt>
               <dd>
                 {p.inputs.map((f) => (
                   <code className="flex items-start gap-2 py-1 text-xs" key={f}>
@@ -332,30 +336,30 @@ export function ProposalPanel({
               </dd>
             </>
           )}
-          <dt className="text-muted-foreground">{gt`验收条件`}</dt>
+          <dt className="text-muted-foreground">{gt`Acceptance criteria`}</dt>
           <dd className="rounded-lg border bg-muted/50 p-3 whitespace-pre-wrap">{p.acceptance}</dd>
         </dl>
         <details className="text-sm text-muted-foreground">
-          <summary className="cursor-pointer">{gt`测试命令与工作区详情`}</summary>
+          <summary className="cursor-pointer">{gt`Test commands and workspace details`}</summary>
           <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-3 text-xs">
             {p.tree && (
               <>
-                <dt className="text-muted-foreground">{gt`代码基线`}</dt>
+                <dt className="text-muted-foreground">{gt`Code baseline`}</dt>
                 <dd className="select-text">
                   {p.tree.branch} · {p.head.slice(0, 12)}
                   {p.tree.staged.length > 0 && (
                     <div>
-                      {gt`已暂存`} · {p.tree.staged.join("、")}
+                      {gt`Staged`} · {p.tree.staged.join("、")}
                     </div>
                   )}
                   {p.tree.unstaged.length > 0 && (
                     <div>
-                      {gt`未暂存`} · {p.tree.unstaged.join("、")}
+                      {gt`Unstaged`} · {p.tree.unstaged.join("、")}
                     </div>
                   )}
                   {p.tree.untracked.length > 0 && (
                     <div>
-                      {gt`未跟踪`} · {p.tree.untracked.join("、")}
+                      {gt`Untracked`} · {p.tree.untracked.join("、")}
                     </div>
                   )}
                 </dd>
@@ -363,20 +367,20 @@ export function ProposalPanel({
             )}
             {!!p.checks?.length && (
               <>
-                <dt className="text-muted-foreground">{gt`验收命令`}</dt>
+                <dt className="text-muted-foreground">{gt`Acceptance test commands`}</dt>
                 <dd>
                   {p.checks.map((cmd) => (
                     <code className="block text-xs" key={cmd.join(" ")}>
                       {cmd.join(" ")}
                     </code>
                   ))}
-                  <span className="text-muted-foreground">{gt`确认后在临时副本运行。你要求复测时，同一版交付可重跑原命令，无需再次确认。`}</span>
+                  <span className="text-muted-foreground">{gt`After approval, commands run in a temporary copy. If you request a retest of the same delivery, the original commands can run again without further approval.`}</span>
                 </dd>
               </>
             )}
-            <dt className="text-muted-foreground">{gt`独立工作区`}</dt>
+            <dt className="text-muted-foreground">{gt`Isolated workspace`}</dt>
             <dd className="font-mono text-xs text-muted-foreground select-text">{p.target}</dd>
-            <dt className="text-muted-foreground">{gt`方案依据`}</dt>
+            <dt className="text-muted-foreground">{gt`Basis for proposal`}</dt>
             <dd>
               <Sources
                 sources={sources}
@@ -393,7 +397,7 @@ export function ProposalPanel({
             className="justify-self-start"
             disabled={data.active.includes(p.room)}
             onClick={() => void act("revokePlan")}
-          >{gt`取消方案`}</Button>
+          >{gt`Cancel proposal`}</Button>
         )}
       </section>
     </ReviewPanel>
@@ -406,7 +410,7 @@ export function PendingPlans({ pending, jump }: { pending: readonly PendingPlan[
   return (
     <div className={s.rblock}>
       <h3>
-        {gt`待你确认`} · {pending.length}
+        {gt`Awaiting your approval`} · {pending.length}
       </h3>
       {pending.map(({ seq, plan: p }) => (
         <button
@@ -438,7 +442,7 @@ export function FollowUp({
         <section className={s.rblock} data-checklist={list.version}>
           <h3 className="flex items-center gap-2">
             <ListChecks size={15} />
-            {gt`助理清单`} <span className="ml-auto text-xs">v{list.version}</span>
+            {gt`Assistant checklist`} <span className="ml-auto text-xs">v{list.version}</span>
           </h3>
           <div className="my-2 min-w-0 overflow-x-auto break-words [&_table]:text-xs">
             <ChatMarkdown text={list.text} cwd={undefined} lineBreaks />

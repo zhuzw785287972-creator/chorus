@@ -1,4 +1,5 @@
-import { useGT } from "gt-react-native";
+import { localProviderText } from "@t3tools/client-runtime/provider-status";
+import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
@@ -30,6 +31,7 @@ export function ModelRowContent(
     },
 ) {
   const gt = useGT();
+  const notice = localProviderText(props.option.providerKey, props.option.notice, useMessages());
   const badge = props.option.providerBadge;
   const disabled =
     props.option.isUnavailable === true || (props.option.isHidden === true && !props.selected);
@@ -48,7 +50,7 @@ export function ModelRowContent(
           props.option.label,
           props.showProvider ? props.option.providerLabel : null,
           props.option.subtitle,
-          props.option.notice,
+          notice,
         ]
           .filter(Boolean)
           .join(", ")}
@@ -128,9 +130,7 @@ export function ModelRowContent(
               {subtitle}
             </Text>
           ) : null}
-          {props.option.notice ? (
-            <Text className="text-xs text-foreground-muted">{props.option.notice}</Text>
-          ) : null}
+          {notice ? <Text className="text-xs text-foreground-muted">{notice}</Text> : null}
         </View>
         {props.trailingSelection}
       </Pressable>

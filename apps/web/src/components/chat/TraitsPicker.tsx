@@ -1,3 +1,4 @@
+import { grokEffortLabel } from "@t3tools/client-runtime/provider-status";
 import {
   buildTraitsTriggerDisplay,
   getDescriptorStringValue,
@@ -137,6 +138,16 @@ function getSelectedTraits(
     : getProviderOptionDescriptors({
         caps,
         selections: modelOptions,
+      }).map((d) => {
+        if (provider !== "cursor" || !isReasoningSelect(d) || d.label !== "推理强度") return d;
+        return {
+          ...d,
+          label: resolve(msg("Reasoning effort")),
+          options: d.options.map((option) => ({
+            ...option,
+            label: grokEffortLabel(option.label, resolve),
+          })),
+        };
       });
   const selectDescriptors = descriptors.filter(
     (descriptor): descriptor is Extract<ProviderOptionDescriptor, { type: "select" }> =>
@@ -330,7 +341,7 @@ function displayTrait(
     return descriptor;
   return {
     ...descriptor,
-    label: reasoning ? resolve(msg("Reasoning effort")) : resolve(msg("响应速度")),
+    label: reasoning ? resolve(msg("Reasoning effort")) : resolve(msg("Response speed")),
     options: descriptor.options.map((option) => ({
       ...option,
       label: traitLabels.get(option.id) ?? option.label,

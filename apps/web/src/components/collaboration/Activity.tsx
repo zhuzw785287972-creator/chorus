@@ -16,15 +16,16 @@ import s from "./workspace.module.css";
 export function UpdateStatus({ item }: { item: WorkUpdate }) {
   const gt = useGT();
   const states = {
-    pending: gt`正在发送`,
-    sent: item.kind === "stop" ? gt`停止请求已发送` : gt`已发出`,
-    queued: gt`已排队 · 原会话下一轮`,
-    read: gt`已送达`,
-    confirmed: gt`Agent 已确认`,
-    late: gt`未送达`,
-    uncertain: gt`送达待核实`,
-    stopped: gt`已停止`,
-    failed: gt`操作失败`,
+    pending: gt`Sending`,
+    sent:
+      item.kind === "stop" ? gt`Stop requested` : gt({ context: "Message delivery status" })`Sent`,
+    queued: gt`Queued · Next turn in the original session`,
+    read: gt`Delivered`,
+    confirmed: gt`Acknowledged by Agent`,
+    late: gt`Not delivered`,
+    uncertain: gt`Delivery unconfirmed`,
+    stopped: gt`Stopped`,
+    failed: gt`Action failed`,
   };
   return (
     <span
@@ -60,18 +61,18 @@ export function WorkActions({ run, onAppend, linked }: Actions) {
         <Button
           variant="ghost"
           size="xs"
-          aria-label={gt`补充给 ${{ name: run.name }}`}
+          aria-label={gt`Add instructions for ${{ name: run.name }}`}
           onClick={() => onAppend(run.id)}
         >
           <MessageSquarePlus />
-          {gt`补充要求`}
+          {gt`Add instructions`}
         </Button>
       )}
       <Button
         variant="ghost-muted"
         size="xs"
         disabled={stopping}
-        aria-label={gt`停止 ${{ name: run.name }} 本轮运行`}
+        aria-label={gt`Stop the current turn for ${{ name: run.name }}`}
         onClick={() =>
           void send({
             kind: "adjust",
@@ -84,7 +85,7 @@ export function WorkActions({ run, onAppend, linked }: Actions) {
         }
       >
         <Square />
-        {stopping ? gt`正在停止` : gt`停止本轮`}
+        {stopping ? gt`Stopping` : gt`Stop this turn`}
       </Button>
     </div>
   );
@@ -108,25 +109,25 @@ function Evidence({
     >
       {item.subject && <strong className="text-foreground">{item.subject}</strong>}
       <div>
-        {gt`快照`} · <code>{item.revision.slice(0, 12)}</code>
+        {gt`Snapshot`} · <code>{item.revision.slice(0, 12)}</code>
         {latest && latest !== item.revision && (
-          <span className="ml-1 text-foreground">{gt`历史版本`}</span>
+          <span className="ml-1 text-foreground">{gt`Previous version`}</span>
         )}
       </div>
       <span>
         {item.tree.branch} · {item.tree.head.slice(0, 12)}
       </span>
       <span>
-        {gt`取自`} {item.origin}
+        {gt({ context: "Origin of a snapshot" })`From`} {item.origin}
       </span>
       {item.previous && (
         <InlineButton data-link="" onClick={() => jump(item.previous!)}>
-          {gt`原回报`} #{item.previous}
+          {gt({ context: "Prior Agent report" })`Original report`} #{item.previous}
         </InlineButton>
       )}
       {item.diff && (
         <details>
-          <summary className="cursor-pointer text-foreground">{gt`查看差异`}</summary>
+          <summary className="cursor-pointer text-foreground">{gt`View diff`}</summary>
           <pre className="mt-2 max-h-60 overflow-auto font-mono text-xs">{item.diff}</pre>
         </details>
       )}
@@ -146,19 +147,19 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
   const { instance, agentName } = useCompanyProviders();
   const global = data.rooms.find((room) => room.id === data.room)?.global;
   const modes: Record<string, string> = {
-    read: gt`只读`,
-    edit: gt`开发`,
-    review: gt`只读评审`,
-    test: gt`验收`,
-    supervisor: gt`助理`,
+    read: gt`Read-only`,
+    edit: gt({ context: "Work session mode" })`Development`,
+    review: gt({ context: "Work session mode" })`Read-only review`,
+    test: gt({ context: "Work session mode" })`Acceptance testing`,
+    supervisor: gt`Assistant`,
   };
   const status = {
-    queued: gt`已排队`,
-    running: gt`运行中`,
-    ended: gt`已结束`,
-    error: gt`未正常结束`,
-    unknown: gt`待核实`,
-    stopped: gt`已停止`,
+    queued: gt`Queued`,
+    running: gt({ context: "Work session status" })`Running`,
+    ended: gt({ context: "Work session status" })`Ended`,
+    error: gt`Ended unexpectedly`,
+    unknown: gt`Unverified`,
+    stopped: gt`Stopped`,
   };
   const runs = [...data.executions]
     .reverse()
@@ -175,7 +176,7 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
       >
         <summary className="cursor-pointer text-muted-foreground">
           <Activity className="mr-1 inline size-4" />
-          {gt`运行与交付`}
+          {gt`Runs and deliveries`}
         </summary>
         <div className="mt-2 max-h-80 overflow-auto pr-1 text-xs">
           {runs.map((x) => {
@@ -199,11 +200,11 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
                     <span className="whitespace-pre-wrap select-text">{x.instruction}</span>
                   )}
                   <span>
-                    {gt`请求模型`} · {x.requested.instanceId} / {x.requested.model}
+                    {gt`Requested model`} · {x.requested.instanceId} / {x.requested.model}
                   </span>
                   <span>
-                    {gt`发送配置`} ·{" "}
-                    {x.sent ? x.sent.instanceId + " / " + x.sent.model : gt`尚无记录`}
+                    {gt`Settings sent`} ·{" "}
+                    {x.sent ? x.sent.instanceId + " / " + x.sent.model : gt`No records yet`}
                     {x.sent?.options?.map(({ id, value }) => (
                       <span key={id}>
                         {" "}
@@ -212,48 +213,65 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
                     ))}
                   </span>
                   <span>
-                    {gt`实际模型`} · {x.actual ?? gt`未回报`}
+                    {gt`Actual model`} ·{" "}
+                    {x.actual ??
+                      gt({ context: "Model or usage not supplied by the Agent" })`Not reported`}
                   </span>
                   {x.receipts.map(({ id, usage, model, instanceId }) => (
                     <span key={id} data-receipt={id}>
                       {x.receipts.length > 1
-                        ? instanceId + " / " + (model ?? gt`未回报`) + " · "
+                        ? instanceId +
+                          " / " +
+                          (model ??
+                            gt({
+                              context: "Model or usage not supplied by the Agent",
+                            })`Not reported`) +
+                          " · "
                         : ""}
                       {usage && usage.usageStatus !== "unavailable" ? (
                         <>
-                          {gt`输入`} {usage.inputTokens?.toLocaleString() ?? gt`未回报`} ·{" "}
-                          {gt`输出`} {usage.outputTokens?.toLocaleString() ?? gt`未回报`} tokens
+                          {gt`Input`}{" "}
+                          {usage.inputTokens?.toLocaleString() ??
+                            gt({
+                              context: "Model or usage not supplied by the Agent",
+                            })`Not reported`}{" "}
+                          · {gt`Output`}{" "}
+                          {usage.outputTokens?.toLocaleString() ??
+                            gt({
+                              context: "Model or usage not supplied by the Agent",
+                            })`Not reported`}{" "}
+                          tokens
                           {usage.cachedInputTokens
-                            ? ` · ${gt`缓存读取`} ${usage.cachedInputTokens.toLocaleString()}`
+                            ? ` · ${gt`Cache read`} ${usage.cachedInputTokens.toLocaleString()}`
                             : null}
-                          {usage.usageStatus === "partial" ? " · " + gt`部分用量` : null}
+                          {usage.usageStatus === "partial" ? " · " + gt`Partial usage` : null}
                         </>
                       ) : (
-                        gt`用量未回报`
+                        gt`Usage not reported`
                       )}
                     </span>
                   ))}
                   {!global && collaborationQueueOnly(instance(x.requested)?.snapshot) && (
-                    <span>{gt`${{ agent: agentName(x.requested) }} · 支持停止，补充要求排在原会话下一轮。`}</span>
+                    <span>{gt`${{ agent: agentName(x.requested) }} · You can stop the run. Additional instructions are queued for the next turn in the original session.`}</span>
                   )}
                   {x.ruleVersion && <span>{gt`SOUL · v${{ n: x.ruleVersion }}`}</span>}
                   {!global && (
                     <span>
-                      {gt`资料范围`} ·{" "}
+                      {gt`Access scope`} ·{" "}
                       {x.access === "selected"
-                        ? gt`指定文件`
+                        ? gt`Selected files`
                         : x.access === "brief"
-                          ? gt`仅指令`
+                          ? gt`Instructions only`
                           : x.access === "project"
-                            ? gt`项目只读`
-                            : gt`历史记录`}
+                            ? gt`Read-only project access`
+                            : gt`History`}
                     </span>
                   )}
                   {x.materials.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {x.materials.map((seq) => (
                         <InlineButton data-link="" key={seq} onClick={() => jump(seq)}>
-                          {gt`材料`} #{seq}
+                          {gt`Materials`} #{seq}
                         </InlineButton>
                       ))}
                     </div>
@@ -287,7 +305,7 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
                   {x.files.length > 0 && <span>{x.files.join(" · ")}</span>}
                   {prior && (
                     <span>
-                      {gt`原执行人`} · {prior.name} · {x.rationale}
+                      {gt`Original assignee`} · {prior.name} · {x.rationale}
                     </span>
                   )}
                   {x.reason && <span className="text-foreground">{x.reason}</span>}
@@ -296,21 +314,21 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
                   )}
                   <div className="flex flex-wrap gap-2">
                     <InlineButton data-link="" onClick={() => jump(x.source)}>
-                      {gt`来源`} #{x.source}
+                      {gt({ context: "Origin of a work session" })`Source`} #{x.source}
                     </InlineButton>
                     {plan && (
                       <InlineButton data-link="" onClick={() => jump(plan.seq)}>
-                        {gt`方案`} v{plan.version}
+                        {gt`Proposal`} v{plan.version}
                       </InlineButton>
                     )}
                     {x.result && (
                       <InlineButton data-link="" onClick={() => jump(x.result!)}>
-                        {gt`原文`} #{x.result}
+                        {gt({ context: "Original message" })`Original`} #{x.result}
                       </InlineButton>
                     )}
                     {x.threadId && (
                       <InlineButton data-link="" onClick={() => open(x.threadId!)}>
-                        {gt`工作会话`}
+                        {gt`Work session`}
                         <ArrowUpRight size={12} />
                       </InlineButton>
                     )}

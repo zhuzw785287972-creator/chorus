@@ -97,8 +97,8 @@ it("opens the global pending list and follows its local mirror instead of the pr
       <PendingPlans pending={progress[0]!.plans} jump={jump} />
     </>,
   );
-  const button = page.getByRole("button", { name: "项目进度" });
-  await expect.element(button).toHaveTextContent("项目进度待确认 1");
+  const button = page.getByRole("button", { name: "Project progress" });
+  await expect.element(button).toHaveTextContent("Project progressPending approval 1");
   await button.click();
   expect(open).toHaveBeenCalledOnce();
   await page.getByRole("button", { name: /运费规则/ }).click();

@@ -14,7 +14,7 @@ type Organize = Extract<CollaborationCommand, { kind: "organize" }>;
 type Room = CollaborationState["rooms"][number];
 type Flag = "global" | "pinned" | "deleted" | "archived" | "empty" | "unread" | "done";
 type Row = Omit<Room, Flag | "model" | "approvals"> &
-  Record<Flag, number> & { model: string | null; summaries: string | null };
+  Record<Flag, number> & { customTitle: number; model: string | null; summaries: string | null };
 const decodeApprovals = Schema.decodeEffect(Schema.fromJsonString(PendingApprovals));
 const fail = (message: string) => new CollaborationError({ message });
 
@@ -79,7 +79,7 @@ export const makeRoomOrganization = Effect.fn("RoomOrganization.make")(function*
           SELECT origin,NULL,NULL,NULL FROM pending WHERE mirror IS NOT NULL
         ) GROUP BY room
       )
-      SELECT r.id,r.rowid AS "creationOrder",r.project_id AS "projectId",r.is_global AS "global",r.title,r.model,r.manager,
+      SELECT r.id,r.rowid AS "creationOrder",r.project_id AS "projectId",r.is_global AS "global",r.title,r.custom_title AS "customTitle",r.model,r.manager,
         r.worktree_path AS "worktreePath",r.branch,r.workspace_version AS "workspaceVersion",
         r.message_version AS "messageVersion",r.pinned,r.archived,r.deleted,r.room_group AS "group",r.snoozed_until AS "snoozedUntil",
         g.id AS origin,m.at AS "lastAt",coalesce(m.seq,0) AS "lastSeq",coalesce(c.n,0) AS pending,c.summaries,
@@ -107,7 +107,7 @@ export const makeRoomOrganization = Effect.fn("RoomOrganization.make")(function*
       LEFT JOIN collaboration_project_relays sent ON sent.target=m.seq
       ${ids ? sql`WHERE r.id IN ${sql.in(ids)}` : sql``}
       ORDER BY r.pinned DESC,"lastSeq" DESC,r.rowid DESC`;
-    return yield* Effect.forEach(rows, ({ summaries, ...r }) =>
+    return yield* Effect.forEach(rows, ({ summaries, customTitle, ...r }) =>
       Effect.gen(function* () {
         const approvals =
           summaries && summaries !== "[]" ? yield* decodeApprovals(summaries) : undefined;
@@ -121,6 +121,7 @@ export const makeRoomOrganization = Effect.fn("RoomOrganization.make")(function*
           unread: !!r.unread,
           done: !!r.done,
           empty: !!r.empty,
+          ...(!customTitle && r.lastAt === null && r.title === "新会话" && { defaultTitle: true }),
         };
       }),
     );

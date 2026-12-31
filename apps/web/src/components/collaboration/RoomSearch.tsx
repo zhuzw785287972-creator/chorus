@@ -52,7 +52,7 @@ export function RoomSearch({ inline = false }: { inline?: boolean }) {
       : [...rooms.values()].filter(
           (r) =>
             r.title.toLowerCase().includes(keyword) ||
-            (r.global ? gt`全局对话` : projectsById.get(r.projectId))
+            (r.global ? gt`Global chats` : projectsById.get(r.projectId))
               ?.toLowerCase()
               .includes(keyword),
         );
@@ -65,7 +65,7 @@ export function RoomSearch({ inline = false }: { inline?: boolean }) {
         setPages([]);
         setSearch(x);
       }}
-      aria-label={gt`搜索会话`}
+      aria-label={gt`Search chats`}
     >
       {inline ? (
         <div className="relative mt-2.25">
@@ -74,8 +74,8 @@ export function RoomSearch({ inline = false }: { inline?: boolean }) {
             showClear
             startAddon={<Search size={15} />}
             maxLength={200}
-            aria-label={gt`搜索会话`}
-            placeholder={gt`搜索对话、项目或消息`}
+            aria-label={gt`Search chats`}
+            placeholder={gt`Search conversations, projects, or messages`}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !event.nativeEvent.isComposing) {
                 setPages([]);
@@ -87,7 +87,7 @@ export function RoomSearch({ inline = false }: { inline?: boolean }) {
             <button
               type="button"
               className="absolute inset-y-0 right-1 px-1.5 text-xs text-muted-foreground hover:text-foreground"
-              aria-label={gt`命令面板`}
+              aria-label={gt`Command palette`}
               onClick={() => openCommandPalette()}
             >
               <kbd>{shortcut}</kbd>
@@ -95,7 +95,11 @@ export function RoomSearch({ inline = false }: { inline?: boolean }) {
           )}
         </div>
       ) : (
-        <CommandInput autoFocus maxLength={200} placeholder={gt`搜索会话、项目或消息`} />
+        <CommandInput
+          autoFocus
+          maxLength={200}
+          placeholder={gt`Search chats, projects, or messages`}
+        />
       )}
       {(!inline || term) && (
         <CommandList
@@ -108,8 +112,8 @@ export function RoomSearch({ inline = false }: { inline?: boolean }) {
               <MessageSquare size={16} />
               <span className="min-w-0 truncate">{r.title}</span>
               <small className="ml-auto text-muted-foreground">
-                {r.archived && gt`已归档 · `}
-                {r.global ? gt`全局对话` : projectsById.get(r.projectId)}
+                {r.archived && gt`Archived · `}
+                {r.global ? gt`Global chats` : projectsById.get(r.projectId)}
               </small>
             </CommandItem>
           ))}
@@ -117,7 +121,7 @@ export function RoomSearch({ inline = false }: { inline?: boolean }) {
             <CommandItem
               value="prev"
               onClick={() => setPages(pages.slice(0, -1))}
-            >{gt`上一页`}</CommandItem>
+            >{gt`Previous page`}</CommandItem>
           )}
           {hits?.slice(0, 40).map((hit) => {
             const room = rooms.get(hit.room);
@@ -131,7 +135,7 @@ export function RoomSearch({ inline = false }: { inline?: boolean }) {
                   <MessagesSquare size={16} />
                   <span className="min-w-0">
                     <small className="block truncate text-muted-foreground">
-                      {room.archived && gt`已归档 · `}
+                      {room.archived && gt`Archived · `}
                       {room.title} · {hit.name}
                     </small>
                     <span className="line-clamp-2 whitespace-normal break-words">
@@ -146,11 +150,11 @@ export function RoomSearch({ inline = false }: { inline?: boolean }) {
             <CommandItem
               value="next"
               onClick={() => setPages([...pages, hits[39]!.seq])}
-            >{gt`下一页`}</CommandItem>
+            >{gt`Next page`}</CommandItem>
           )}
           {(busy || error || (!results.length && !hits?.length)) && (
             <div className="p-4 text-center text-sm text-muted-foreground">
-              {busy ? gt`正在搜索消息…` : (error ?? gt`没有匹配的会话或消息`)}
+              {busy ? gt`Searching messages…` : (error ?? gt`No matching chats or messages`)}
             </div>
           )}
         </CommandList>

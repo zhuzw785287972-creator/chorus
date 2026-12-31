@@ -33,7 +33,7 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
   const save = async () => {
     if (busy) return;
     setBusy(true);
-    try {
+    const applyAction = async () => {
       const value = draft.value.trim();
       if (dialog === "fork") {
         const id = randomUUID();
@@ -46,7 +46,9 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
             )
           : undefined;
         if (m.targetRoom && !target) {
-          setFailure(gt`原项目会话已解除关联或不可用，未重新发送。`);
+          setFailure(
+            gt`The original project chat is no longer linked or available. The message wasn’t resent.`,
+          );
           return;
         }
         if (
@@ -95,26 +97,29 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
         )
       )
         close();
-    } finally {
+    };
+    return applyAction().finally(() => {
       setBusy(false);
-    }
+    });
   };
   const title =
     dialog === "edit"
       ? draft.queued
-        ? gt`编辑排队消息`
-        : gt`编辑消息`
+        ? gt`Edit queued message`
+        : gt`Edit message`
       : dialog === "fork"
-        ? gt`从这里新建会话`
+        ? gt`Start a new chat from here`
         : dialog === "cancel"
-          ? gt`取消排队`
+          ? gt`Remove from queue`
           : dialog === "resend"
-            ? gt`重新发送`
-            : gt`编辑记录`;
+            ? gt`Resend`
+            : gt`Edit history`;
   return (
     <>
       <Menu>
-        <MenuTrigger render={<Button size="icon-xs" variant="ghost" aria-label={gt`消息操作`} />}>
+        <MenuTrigger
+          render={<Button size="icon-xs" variant="ghost" aria-label={gt`Message actions`} />}
+        >
           <Ellipsis />
         </MenuTrigger>
         <MenuPopup align="end">
@@ -126,19 +131,19 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
               }}
             >
               <Pencil />
-              {queued ? gt`编辑排队消息` : gt`编辑消息`}
+              {queued ? gt`Edit queued message` : gt`Edit message`}
             </MenuItem>
           )}
           {!!revision && (
             <MenuItem onClick={() => setDialog("history")}>
               <History />
-              {gt`编辑记录`}
+              {gt`Edit history`}
             </MenuItem>
           )}
           {edit && !queued && (
             <MenuItem onClick={() => setDialog("resend")}>
               <Send />
-              {gt`重新发送`}
+              {gt`Resend`}
             </MenuItem>
           )}
           {edit && queued && (
@@ -147,19 +152,19 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
                 onClick={() =>
                   void send({ kind: "queueMessage", room, seq, action: "next", revision })
                 }
-              >{gt`下一条处理`}</MenuItem>
+              >{gt`Process next`}</MenuItem>
               <MenuItem
                 onClick={() => {
                   setDraft({ value: text, revision, queued });
                   setDialog("cancel");
                 }}
-              >{gt`取消排队`}</MenuItem>
+              >{gt`Remove from queue`}</MenuItem>
             </>
           )}
           {writable && (
             <MenuItem onClick={() => setDialog("fork")}>
               <GitFork />
-              {gt`从这里新建会话`}
+              {gt`Start a new chat from here`}
             </MenuItem>
           )}
         </MenuPopup>
@@ -171,7 +176,7 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
           foot={
             <>
               {dialog !== "history" && (
-                <Button variant="outline" disabled={busy} onClick={close}>{gt`取消`}</Button>
+                <Button variant="outline" disabled={busy} onClick={close}>{gt`Cancel`}</Button>
               )}
               <Button
                 disabled={
@@ -181,11 +186,11 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
                 onClick={() => void save()}
               >
                 {dialog === "history"
-                  ? gt`关闭`
+                  ? gt`Close`
                   : dialog === "edit"
-                    ? gt`保存`
+                    ? gt`Save`
                     : dialog === "fork"
-                      ? gt`新建会话`
+                      ? gt`New thread`
                       : title}
               </Button>
             </>
@@ -197,7 +202,8 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
                 (entry, i) => (
                   <div key={entry.at + entry.text}>
                     <div className="text-xs text-muted-foreground">
-                      {i ? gt`修订 ${{ i }}` : gt`原文`} · {new Date(entry.at).toLocaleString()}
+                      {i ? gt`Revision ${{ i }}` : gt({ context: "Original message" })`Original`} ·{" "}
+                      {new Date(entry.at).toLocaleString()}
                     </div>
                     <div className="mt-1 whitespace-pre-wrap break-words">{entry.text}</div>
                   </div>
@@ -216,18 +222,18 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
               />
               <p className="text-sm text-muted-foreground">
                 {draft.queued
-                  ? gt`保留原接收人，开始处理前可以修改。`
-                  : gt`更正仅在聊天记录中显示。需要 Agent 再处理时，请选择「重新发送」。`}
+                  ? gt`You can edit the message before processing starts. The recipients will stay the same.`
+                  : gt`Edits only appear in chat history. Choose “Resend” to have the Agent process the message again.`}
               </p>
             </>
           ) : (
             <>
               <p>
                 {dialog === "fork"
-                  ? gt`复制到这条消息为止的对话。新会话独立，保留附件名称，不继承工作记录或开发授权。`
+                  ? gt`Copy the conversation up to this message into a separate chat. Attachment names are kept. Work history and development permissions aren’t copied.`
                   : dialog === "cancel"
-                    ? gt`保留这条消息，停止等待处理。`
-                    : gt`将当前内容作为新消息发给原接收人。`}
+                    ? gt`Keep this message in the chat and remove it from the queue.`
+                    : gt`Send the current text as a new message to the original recipients.`}
               </p>
               <div className="line-clamp-5 break-words rounded-lg bg-muted p-3 text-sm">
                 {displayBody(m)}

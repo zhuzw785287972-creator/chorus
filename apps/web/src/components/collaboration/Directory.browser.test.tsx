@@ -61,7 +61,7 @@ const button = (name: string) => page.getByRole("button", { name, exact: true })
 
 it("filters tags and assigns multiple tags through the native select", async () => {
   const send = vi.fn(async () => true);
-  await using _screen = await render(directory("directory", send));
+  await using _screen = await render(directory("directory", send), { locale: "zh" });
   const search = page.getByRole("searchbox");
   await search.fill("助理");
   await expect.element(button("编辑 小和")).toBeVisible();
@@ -92,7 +92,7 @@ it("filters tags and assigns multiple tags through the native select", async () 
 
 it("clears the last tag and keeps the Agent", async () => {
   const send = vi.fn(async () => true);
-  await using _screen = await render(directory("directory", send));
+  await using _screen = await render(directory("directory", send), { locale: "zh" });
   await button("编辑 工程师").click();
   await page.getByRole("combobox", { name: "标签" }).click();
   await page.getByRole("option", { name: "后端" }).click();
@@ -107,7 +107,7 @@ it("clears the last tag and keeps the Agent", async () => {
 
 it("authorizes the only assistant without a selector", async () => {
   const send = vi.fn(async () => true);
-  await using _screen = await render(directory("company", send));
+  await using _screen = await render(directory("company", send), { locale: "zh" });
   await expect.element(page.getByText("调度授权")).toBeVisible();
   await expect.element(page.getByText("原有名称")).not.toBeInTheDocument();
   await expect.element(page.getByText("授权对象")).not.toBeInTheDocument();

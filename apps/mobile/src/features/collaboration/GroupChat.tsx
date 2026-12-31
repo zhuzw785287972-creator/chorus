@@ -226,22 +226,25 @@ export function GroupChat(props: {
     if (!uploads || posting || importing || !writable || adjust) return;
     setPanel(null);
     setImporting(true);
-    try {
+    const importFiles = async () => {
       const result = await pickChatFiles(source, files.length, maxBytes);
       const next = [...files, ...result.attachments];
-      const error = chatFileError(next, false, gt);
+      const error = chatFileError(next, false, messages);
       if (error || !mounted.current) discardChatFiles(result.attachments);
       else if (result.attachments.length) update({ files: next });
       if (mounted.current && (error || result.error))
         Dialog.alert(gt`Could not attach file`, error || result.error || "");
-    } catch (error) {
-      Dialog.alert(
-        gt`Could not attach file`,
-        errorDisplayMessage(error, messages) ?? gt`Try again.`,
-      );
-    } finally {
-      setImporting(false);
-    }
+    };
+    return importFiles()
+      .catch((error: unknown) => {
+        Dialog.alert(
+          gt`Could not attach file`,
+          errorDisplayMessage(error, messages) ?? gt`Try again.`,
+        );
+      })
+      .finally(() => {
+        setImporting(false);
+      });
   };
   const voice = useChatDictation({
     ownerKey: `collaboration:${environmentId}:${room.id}`,
@@ -347,7 +350,7 @@ export function GroupChat(props: {
       ? gt`Remove attachments to follow up during a turn.`
       : !uploads || (!maxBytes && files.some((f) => f.type === "file"))
         ? gt`This server does not support file attachments.`
-        : chatFileError(files, textOnly, gt)
+        : chatFileError(files, textOnly, messages)
     : null;
   const through = data.messages.at(-1)?.seq;
   const lastSeen = useRef<number | undefined>(undefined);
@@ -435,7 +438,7 @@ export function GroupChat(props: {
       return;
     }
     setPosting(true);
-    try {
+    const sendDraft = async () => {
       const ok = adjust
         ? await send({
             kind: "adjust",
@@ -476,14 +479,17 @@ export function GroupChat(props: {
         props.putDraft(room.id, undefined);
         latest();
       }
-    } catch (error) {
-      Dialog.alert(
-        gt`Could not send message`,
-        errorDisplayMessage(error, messages) ?? gt`Try again.`,
-      );
-    } finally {
-      setPosting(false);
-    }
+    };
+    return sendDraft()
+      .catch((error: unknown) => {
+        Dialog.alert(
+          gt`Could not send message`,
+          errorDisplayMessage(error, messages) ?? gt`Try again.`,
+        );
+      })
+      .finally(() => {
+        setPosting(false);
+      });
   };
   const hasProgress = !!(data.checklist || runs.length);
   const running = runs.length > 0 || data.active.includes(room.id);
@@ -836,7 +842,9 @@ export function GroupChat(props: {
                               className="flex-1 text-sm text-foreground-muted"
                             >
                               {quote
-                                ? quote.name + " · " + displayBody(quote)
+                                ? (quote.author === "user" ? gt`Me` : quote.name) +
+                                  " · " +
+                                  displayBody(quote)
                                 : selected
                                   ? action.action === "queue"
                                     ? gt`Queue for ${{ name: selected.run.name }}`
