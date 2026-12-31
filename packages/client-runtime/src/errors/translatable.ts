@@ -1,5 +1,6 @@
 import { isMsg, mSource, type M, type Msg } from "gt-i18n";
 import * as Schema from "effect/Schema";
+import { collaborationErrorCopy } from "./collaboration.ts";
 
 /** What `msg()` returns: plain text, or an object that carries the text's values or context. */
 export type Marked = string | Msg;
@@ -39,9 +40,18 @@ export function translatableMessage(...text: MarkedText): {
 }
 
 export function errorI18nMessage(error: unknown): MarkedText | undefined {
-  if (typeof error !== "object" || error === null || !("i18nMessage" in error)) return undefined;
-  const text = error.i18nMessage;
-  return isMarkedText(text) ? text : undefined;
+  if (typeof error !== "object" || error === null) return undefined;
+  if ("i18nMessage" in error && isMarkedText(error.i18nMessage)) return error.i18nMessage;
+  if (
+    "_tag" in error &&
+    error._tag === "CollaborationError" &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    const copy = collaborationErrorCopy(error.message);
+    if (copy) return [copy];
+  }
+  return undefined;
 }
 
 /**

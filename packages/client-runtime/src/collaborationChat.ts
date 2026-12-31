@@ -1,5 +1,12 @@
 import { type M, msg } from "gt-i18n";
 import type { Root } from "mdast";
+import {
+  collaborationErrorCopy,
+  collaborationNotice,
+  snapshotErrors,
+  snapshotLimitError,
+} from "./errors/collaboration.ts";
+export { collaborationNotice } from "./errors/collaboration.ts";
 export { createChatDraftSync } from "./chatDraftSync.ts";
 import type { ProjectGroup } from "./state/projectGrouping.ts";
 import { resolveThreadListSection } from "./state/threadList.ts";
@@ -86,13 +93,6 @@ export function resultSummary(report: ReturnType<typeof parseDeliveryRows>) {
   };
 }
 
-const snapshotErrors = {
-  unsupported: msg(
-    "This recipient only accepts small UTF-8 text files such as TXT, MD, or JSON. Remove images and other formats or switch Agents.",
-  ),
-  tooLarge: msg("This file exceeds the 2 MiB snapshot limit. Reduce its size and try again."),
-};
-
 export function chatSnapshotFileError(file: Parameters<typeof briefAttachmentError>[0]) {
   return briefAttachmentError(file, snapshotErrors);
 }
@@ -116,9 +116,7 @@ export async function validateChatSnapshotFiles<FileType extends { name: string 
     }
   }
   return snapshotLengthError(briefSnapshotText(prompt, snapshots).length)
-    ? msg(
-        "The message and file snapshots exceed the model’s input limit. Reduce the file size and try again.",
-      )
+    ? snapshotLimitError
     : null;
 }
 
@@ -267,9 +265,42 @@ export function indexGroupMessages(data: CollaborationState) {
           },
         }
       : undefined;
+  const updates = new Map(data.updates.map((u) => [u.seq, u]));
+  const messageText = (line: CollaborationState["messages"][number], resolve: M) => {
+    if (line.author === "system") return chatSystemNotice(line.body, resolve).text;
+    const relay = relays.get(line.seq);
+    if (relay?.kind === "routed") return routedChatMessage(line.body, resolve);
+    // 按操作记录确认自动消息的身份，不按用户输入的关键词判断。
+    if (line.author === "user" && !line.edits?.length && !line.copied) {
+      const plan = line.quote === null ? undefined : plans.get(line.quote);
+      const target = relay?.target ?? line.seq;
+      if (plan && (plan.approval === target || plan.revoked === target)) {
+        const { title, version } = plan;
+        if (plan.approval === target)
+          return resolve(
+            msg`Approved “${{ title }}” v${{ version }}. Start development within the scope of this version only.`,
+          );
+        return plan.approval !== null
+          ? resolve(msg`Revoked development approval for “${{ title }}” v${{ version }}.`)
+          : resolve(msg`Canceled proposal “${{ title }}” v${{ version }}.`);
+      }
+      if (updates.get(line.seq)?.kind === "stop") {
+        const name = /^@(.+) 停止本轮运行。$/u.exec(line.body)?.[1];
+        if (name) return resolve(msg`@${{ name }} Stop this turn.`);
+      }
+    }
+    return displayBody(line);
+  };
   return {
     liveReplies,
     suggestionThread,
+    messageText,
+    authorLabel(line: CollaborationState["messages"][number], resolve: M) {
+      if (line.author === "user") return resolve(msg("Me"));
+      if (line.author === "system")
+        return resolve(msg({ context: "Author of an automated chat notice" })`System`);
+      return line.name;
+    },
     messages,
     positions,
     threads,
@@ -280,7 +311,7 @@ export function indexGroupMessages(data: CollaborationState) {
     byResult,
     byId: new Map(data.executions.map((x) => [x.id, x])),
     profiles: new Map(data.profiles.map((p) => [p.id, p])),
-    updates: new Map(data.updates.map((u) => [u.seq, u])),
+    updates,
     plans,
     deliveries,
     relays,
@@ -312,7 +343,23 @@ export function chatSystemNotice(body: string, resolve: M): { text: string; invi
         msg`You updated access for ${{ name: updated }}. Their next assignment will start a new session.`,
       ),
     };
-  return { text: body };
+  const [, agent, failure] = /^(.+)未能交付：(.+)$/u.exec(body) ?? [];
+  if (agent && failure) {
+    const reason = collaborationNotice(failure, resolve);
+    return { text: resolve(msg`${{ name: agent }} couldn’t deliver: ${{ reason }}`) };
+  }
+  // 多人派工的失败回执由服务端按姓名合并，未知内容保留原文。
+  if (body.includes("：")) {
+    const parts = body.split("；").map((part) => {
+      const [, person, detail] = /^(.+?)：(.+)$/u.exec(part) ?? [];
+      const reason = detail && collaborationErrorCopy(detail);
+      return person && reason
+        ? resolve(msg`${{ name: person }}: ${{ reason: resolve(reason) }}`)
+        : part;
+    });
+    return { text: parts.join("；") };
+  }
+  return { text: collaborationNotice(body, resolve) };
 }
 
 export function routedChatMessage(body: string, resolve: M) {

@@ -59,6 +59,35 @@ const fixture = (
   />
 );
 
+it("translates known delivery warnings and conflicts while preserving file names and logs", async () => {
+  const send = request();
+  send.mockResolvedValueOnce({
+    ...source,
+    warning:
+      "原开发授权已失效，只能撤销本人已应用且未被修改的文件。 本版没有可核实的自动验收记录。",
+    files: [
+      {
+        path: "运费.ts",
+        before: "old",
+        after: "new",
+        state: "conflict",
+        reason: "原文件已有其他改动。",
+      },
+    ],
+    checks: [{ argv: ["bun", "test"], exit: 1, output: "原始测试日志" }],
+  });
+  await using _screen = await render(fixture(send), { locale: "en" });
+  await expect
+    .element(
+      page.getByText(/Development permission expired.*no verifiable automated acceptance results/u),
+    )
+    .toBeVisible();
+  await expect.element(page.getByText("The original file has other changes.")).toBeVisible();
+  await expect.element(page.getByText("运费.ts", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("原始测试日志")).toBeVisible();
+  expect(send).toHaveBeenCalledExactlyOnceWith({ ...subject, action: "preview" });
+});
+
 it("reviews actual file contents and checks, then explicitly applies and reverts one selected project file", async () => {
   const send = request();
   await using _screen = await render(fixture(send), { locale: "zh" });

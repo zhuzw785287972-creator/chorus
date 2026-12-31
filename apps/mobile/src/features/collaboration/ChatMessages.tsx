@@ -11,9 +11,6 @@ import IconChevronRight from "@tabler/icons-react-native/IconChevronRight";
 import IconFileDiff from "@tabler/icons-react-native/IconFileDiff";
 import IconFileText from "@tabler/icons-react-native/IconFileText";
 import {
-  chatSystemNotice,
-  displayBody,
-  routedChatMessage,
   planExamples,
   resultSummary,
   type indexGroupMessages,
@@ -362,7 +359,7 @@ export function ChatMessage({
   const global = !!room.global;
   const reference = line.quote !== null && !relay ? index.messages.get(line.quote) : null;
   const thread = person && index.workThread(person.id, line.seq);
-  const text = relay?.kind === "routed" ? routedChatMessage(line.body, resolve) : displayBody(line);
+  const text = index.messageText(line, resolve);
   const cases = delivery && !plan ? deliveryRows(text) : undefined;
   const diff =
     delivery && index.plans.get(delivery)?.approval && !index.plans.get(delivery)?.revoked
@@ -380,7 +377,7 @@ export function ChatMessage({
           numberOfLines={2}
           className="mb-1 border-l-2 border-input-border pl-2 text-sm text-foreground-muted"
         >
-          {(reference.author === "user" ? gt`Me` : reference.name) + " · " + displayBody(reference)}
+          {index.authorLabel(reference, resolve) + " · " + index.messageText(reference, resolve)}
         </Text>
       ) : null}
       {cases ? (
@@ -552,7 +549,7 @@ export function ChatMessage({
     return (
       <View className="items-center px-3" style={{ marginTop: consecutiveSystem ? 2 : 17 }}>
         <Text className="text-center text-[12.5px] leading-[19px] text-foreground-muted">
-          {chatSystemNotice(text, resolve).text}
+          {text}
         </Text>
         {handoff}
         {linked && !handoff ? (

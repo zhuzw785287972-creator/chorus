@@ -1,4 +1,3 @@
-import { displayBody } from "@t3tools/client-runtime/collaboration-chat";
 import { useGT } from "gt-react";
 import type { CollaborationState } from "@t3tools/contracts/collaboration";
 import { Ellipsis, GitFork, History, Pencil, Send } from "lucide-react";
@@ -11,9 +10,16 @@ import { Modal } from "./Directory";
 import { useCompany } from "./Workspace";
 
 type Line = CollaborationState["messages"][number];
-export { displayBody };
 
-export function MessageActions({ line: m, queued }: { line: Line; queued: boolean }) {
+export function MessageActions({
+  line: m,
+  preview,
+  queued,
+}: {
+  line: Line;
+  preview: string;
+  queued: boolean;
+}) {
   const gt = useGT();
   const { operate, current, room, send, selectRoom, connected, data, setFailure } = useCompany();
   const [dialog, setDialog] = useState<"edit" | "history" | "fork" | "cancel" | "resend" | null>(
@@ -236,7 +242,7 @@ export function MessageActions({ line: m, queued }: { line: Line; queued: boolea
                     : gt`Send the current text as a new message to the original recipients.`}
               </p>
               <div className="line-clamp-5 break-words rounded-lg bg-muted p-3 text-sm">
-                {displayBody(m)}
+                {preview}
               </div>
             </>
           )}

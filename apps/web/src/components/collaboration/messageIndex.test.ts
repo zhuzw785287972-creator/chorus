@@ -2,6 +2,7 @@ import { type CollaborationState, type Execution } from "@t3tools/contracts/coll
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect, it } from "vite-plus/test";
+import { mSource } from "gt-react";
 import { indexGroupMessages } from "./messageIndex";
 import { workReports } from "./WorkThreadContext";
 
@@ -133,6 +134,36 @@ const relay = {
   kind: "reply",
   plan,
 } as const;
+
+it("localizes linked approval records, never a matching typed message or an Agent reply", () => {
+  const approved = { ...plan, approval: 46, revoked: 47 };
+  const action = {
+    ...before,
+    seq: 46,
+    quote: plan.seq,
+    body: "确认《运费规则》v1，仅按本版范围开始开发。",
+  };
+  const project = indexGroupMessages({ ...state, room: "project", plans: [approved] });
+  const expected =
+    "Approved “运费规则” v1. Start development within the scope of this version only.";
+  expect(project.messageText(action, mSource)).toBe(expected);
+  expect(project.messageText({ ...action, seq: 98 }, mSource)).toBe(action.body);
+  expect(project.messageText({ ...action, author: "qa" }, mSource)).toBe(action.body);
+  expect(project.messageText({ ...action, edits: [{ text: "手动修改", at: "" }] }, mSource)).toBe(
+    "手动修改",
+  );
+  expect(
+    project.messageText({ ...action, seq: 47, body: "撤销《运费规则》v1 的开发授权。" }, mSource),
+  ).toBe("Revoked development approval for “运费规则” v1.");
+  const global = indexGroupMessages({
+    ...state,
+    relays: [
+      { ...relay, plan: approved },
+      { origin: "room", room: plan.room, seq: 103, target: 46, kind: "approval" },
+    ],
+  });
+  expect(global.messageText({ ...action, seq: 103, quote: relay.seq }, mSource)).toBe(expected);
+});
 
 it("anchors a relayed proposal to the global message but approves its original project version", () => {
   const data = { ...state, relays: [relay] };

@@ -246,6 +246,13 @@ it("localizes generated chat notices without changing names or unrecognized text
   expect(notice("你更新了 QA 的资料范围，下次使用新会话。").text).toContain(
     "updated access for QA",
   );
+  expect(notice("会话已移除，不能同步草稿。").text).toBe(
+    "This chat was removed. Its draft can’t sync.",
+  );
+  expect(notice("小七未能交付：会话已移除，不能同步草稿。").text).toBe(
+    "小七 couldn’t deliver: This chat was removed. Its draft can’t sync.",
+  );
+  expect(notice("小七未能交付：第三方诊断").text).toBe("小七 couldn’t deliver: 第三方诊断");
   expect(notice("保留原文").text).toBe("保留原文");
   expect(routedChatMessage("已新建项目会话「a / 运费」并转交需求。", mSource)).toBe(
     "Created project chat “a / 运费” and forwarded your request.",

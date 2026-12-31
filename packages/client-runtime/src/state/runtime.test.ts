@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { CollaborationError } from "@t3tools/contracts/collaboration";
 import type { PreviewEvent } from "@t3tools/contracts/preview";
 import type { ReviewDiffPreviewInput, ReviewDiffPreviewResult } from "@t3tools/contracts/review";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -2654,6 +2655,21 @@ describe("atomCommandFailureMessage", () => {
 
     expect(String(squashAtomCommandFailure({ cause }))).toBe("RefusedError: The peer refused.");
     expect(atomCommandFailureMessage({ cause })).toBe("The peer refused.");
+  });
+
+  it("localizes built-in collaboration errors without rewriting the RPC error or arbitrary text", () => {
+    const message = "回收站已变化，请重新选择会话。";
+    const error = new CollaborationError({ message });
+    const display = (value: unknown) => atomCommandFailureMessage({ cause: Cause.fail(value) });
+    expect(display(error)).toBe("Trash has changed. Select the chats again.");
+    expect(error.message).toBe(message);
+    expect(display(new RefusedError({ message }))).toBe(message);
+    expect(display(new CollaborationError({ message: "第三方诊断" }))).toBe("第三方诊断");
+    expect(
+      display(
+        new CollaborationError({ message: "该 Agent 未提供模型 小七，请在设置中重新选择。" }),
+      ),
+    ).toBe("This Agent doesn’t offer the model 小七. Choose another model in Settings.");
   });
 
   it("falls back to the error's text when it has no message", () => {

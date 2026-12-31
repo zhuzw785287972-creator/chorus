@@ -11,7 +11,6 @@ import IconX from "@tabler/icons-react-native/IconX";
 import { useIsFocused } from "@react-navigation/native";
 import {
   chatMembers,
-  displayBody,
   indexGroupMessages,
   projectTargets,
   roomRecipients,
@@ -842,9 +841,9 @@ export function GroupChat(props: {
                               className="flex-1 text-sm text-foreground-muted"
                             >
                               {quote
-                                ? (quote.author === "user" ? gt`Me` : quote.name) +
+                                ? index.authorLabel(quote, messages) +
                                   " · " +
-                                  displayBody(quote)
+                                  index.messageText(quote, messages)
                                 : selected
                                   ? action.action === "queue"
                                     ? gt`Queue for ${{ name: selected.run.name }}`

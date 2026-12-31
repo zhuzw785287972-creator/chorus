@@ -5,7 +5,7 @@ import { HiddenThreadContext } from "../components/chat/backgroundThread";
 import { ReadAloudButton } from "../components/chat/ReadAloudButton";
 import { ComposerBanner } from "../components/chat/ComposerBanner";
 import { ReadAloudBar } from "../components/chat/ReadAloudBar";
-import { MessageActions, displayBody } from "../components/collaboration/MessageActions";
+import { MessageActions } from "../components/collaboration/MessageActions";
 import { ActivityLog, WorkActions, UpdateStatus } from "../components/collaboration/Activity";
 import {
   ProjectProgress,
@@ -95,7 +95,6 @@ import {
   chatSystemNotice,
   parseDeliveryRows,
   resultSummary,
-  routedChatMessage,
 } from "@t3tools/client-runtime/collaboration-chat";
 import { parseMarkdownWithMath } from "@t3tools/shared/markdownMath";
 import { indexGroupMessages } from "../components/collaboration/messageIndex";
@@ -1139,9 +1138,13 @@ function GroupChat({
       });
     });
   };
-  const replyTo = ({ seq, name, body, author }: Line, text?: string) => {
+  const replyTo = (line: Line, text?: string) => {
     update({
-      quote: { seq, name: author === "user" ? gt`Me` : name, body },
+      quote: {
+        seq: line.seq,
+        name: index.authorLabel(line, messages),
+        body: index.messageText(line, messages),
+      },
       execution: undefined,
       ...(text ? { text } : {}),
     });
@@ -1238,7 +1241,7 @@ function GroupChat({
     const mine = m.author === "user";
     const origin = origins.get(m.seq);
     const handoff = !mine && index.relays.get(m.seq)?.kind === "routed";
-    const body = handoff ? routedChatMessage(m.body, messages) : m.body;
+    const body = index.messageText(m, messages);
     const recipient =
       !mine && m.author !== manager.id
         ? ["@" + manager.name, "@我"].find((tag) => m.body.startsWith(tag + " "))
@@ -1310,7 +1313,7 @@ function GroupChat({
             >
               {ref ? (
                 <span className="line-clamp-2 whitespace-normal break-words">
-                  {ref.author === "user" ? gt`Me` : ref.name} · {ref.body}
+                  {index.authorLabel(ref, messages)} · {index.messageText(ref, messages)}
                 </span>
               ) : (
                 <>#{m.quote}</>
@@ -1324,7 +1327,7 @@ function GroupChat({
                 s.text + " relative min-w-0 rounded-2xl bg-message p-3 text-message-foreground"
               }
             >
-              {bodyWithMentions(displayBody(m), jobs)}
+              {bodyWithMentions(body, jobs)}
             </div>
           ) : (
             <div className={s.markdown + (recipient ? " " + s.addressed : "")}>
@@ -1365,7 +1368,7 @@ function GroupChat({
                 ) : jobs.length ||
                   members.some((p) => m.body.includes("@" + p.name)) ||
                   m.body.includes("@我") ? (
-                  <div className={s.text}>{bodyWithMentions(displayBody(m), jobs)}</div>
+                  <div className={s.text}>{bodyWithMentions(body, jobs)}</div>
                 ) : (
                   <ChatMarkdown text={body} cwd={messageRoot} threadRef={fileThread} lineBreaks />
                 )}
@@ -1435,21 +1438,16 @@ function GroupChat({
             ))}
         </div>
         <div data-reply="" className="flex items-center gap-0.5 rounded-md bg-background">
-          <MessageActions line={m} queued={index.inbox.has(m.seq)} />
-          {!mine && displayBody(m).trim() && (
+          <MessageActions line={m} preview={body} queued={index.inbox.has(m.seq)} />
+          {!mine && body.trim() && (
             <ReadAloudButton
               id={`collaboration:${environmentId}:${room}:${m.seq}`}
-              text={handoff ? body : displayBody(m)}
+              text={body}
               environmentId={environmentId}
               windowsDrivePaths={windowsDrivePaths}
             />
           )}
-          <MessageCopyButton
-            text={handoff ? body : displayBody(m)}
-            label={gt`Copy message`}
-            size="icon-xs"
-            variant="ghost"
-          />
+          <MessageCopyButton text={body} label={gt`Copy message`} size="icon-xs" variant="ghost" />
           {!current?.archived && (
             <Button
               size="icon-sm"

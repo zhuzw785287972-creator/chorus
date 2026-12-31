@@ -1,7 +1,8 @@
+import { collaborationNotice } from "@t3tools/client-runtime/collaboration-chat";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import { AuthFilesystemReadScope, AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
 import type { DeliveryPreview, DeliveryRequest, Plan } from "@t3tools/contracts/collaboration";
-import { getMessages, useGT } from "gt-react";
+import { getMessages, useGT, useMessages } from "gt-react";
 import { Folder, GitBranch, RefreshCw } from "lucide-react";
 import { lazy, Suspense, useState, useEffect, useEffectEvent } from "react";
 import { serverEnvironment } from "../../state/server";
@@ -99,6 +100,7 @@ export function DeliveryControl({
   busy: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [preview, setPreview] = useState<DeliveryPreview | null>(null);
   const [loading, setLoading] = useState<Action | null>("preview");
   const [paths, setPaths] = useState<string[]>([]);
@@ -280,7 +282,7 @@ export function DeliveryControl({
             </div>
             {preview.warning && (
               <div role="alert" className="text-xs text-warning-foreground">
-                {preview.warning}
+                {collaborationNotice(preview.warning, m)}
               </div>
             )}
             {confirm ? (
@@ -369,7 +371,9 @@ export function DeliveryControl({
                                   : changeLabel(file)}
                             </span>
                             {file.reason && file.reason !== preview.warning && (
-                              <span className="w-full text-destructive">{file.reason}</span>
+                              <span className="w-full text-destructive">
+                                {collaborationNotice(file.reason, m)}
+                              </span>
                             )}
                           </button>
                         </div>

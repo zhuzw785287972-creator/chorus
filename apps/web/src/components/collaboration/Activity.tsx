@@ -1,10 +1,11 @@
+import { collaborationNotice } from "@t3tools/client-runtime/collaboration-chat";
 import {
   collaborationQueueOnly,
   type CollaborationState,
   type Execution,
   type WorkUpdate,
 } from "@t3tools/contracts/collaboration";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { Activity, ArrowUpRight, Square, MessageSquarePlus } from "lucide-react";
 import { randomUUID } from "../../lib/utils";
 import { Button, InlineButton } from "../ui/button";
@@ -15,6 +16,7 @@ import s from "./workspace.module.css";
 
 export function UpdateStatus({ item }: { item: WorkUpdate }) {
   const gt = useGT();
+  const m = useMessages();
   const states = {
     pending: gt`Sending`,
     sent:
@@ -33,7 +35,7 @@ export function UpdateStatus({ item }: { item: WorkUpdate }) {
       data-update={item.state}
     >
       {states[item.state]}
-      {item.reason && <span> · {item.reason}</span>}
+      {item.reason && <span> · {collaborationNotice(item.reason, m)}</span>}
     </span>
   );
 }
@@ -144,6 +146,7 @@ type Props = {
 };
 export function ActivityLog({ data, open, jump, onAppend }: Props) {
   const gt = useGT();
+  const m = useMessages();
   const { instance, agentName } = useCompanyProviders();
   const global = data.rooms.find((room) => room.id === data.room)?.global;
   const modes: Record<string, string> = {
@@ -308,7 +311,9 @@ export function ActivityLog({ data, open, jump, onAppend }: Props) {
                       {gt`Original assignee`} · {prior.name} · {x.rationale}
                     </span>
                   )}
-                  {x.reason && <span className="text-foreground">{x.reason}</span>}
+                  {x.reason && (
+                    <span className="text-foreground">{collaborationNotice(x.reason, m)}</span>
+                  )}
                   {x.evidence && !x.capture && (
                     <span className="text-foreground">{x.evidence}</span>
                   )}

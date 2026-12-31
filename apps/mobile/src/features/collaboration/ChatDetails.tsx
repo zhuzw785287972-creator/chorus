@@ -5,7 +5,11 @@ import IconCircleX from "@tabler/icons-react-native/IconCircleX";
 import IconFolder from "@tabler/icons-react-native/IconFolder";
 import IconGitBranch from "@tabler/icons-react-native/IconGitBranch";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { displayBody, workReports } from "@t3tools/client-runtime/collaboration-chat";
+import {
+  collaborationNotice,
+  displayBody,
+  workReports,
+} from "@t3tools/client-runtime/collaboration-chat";
 import {
   atomCommandFailureMessage,
   isAtomCommandInterrupted,
@@ -69,6 +73,7 @@ export function WorkSheet({
 }) {
   const colors = useChatColors();
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const providers = useEnvironmentServerConfig(environmentId)?.providers;
   const person = index.profiles.get(index.threads.get(thread) ?? "");
@@ -150,7 +155,7 @@ export function WorkSheet({
               ? gt`Queued`
               : job.state === "stopped"
                 ? gt`Stopped`
-                : job.reason;
+                : job.reason && collaborationNotice(job.reason, m);
         const prefix = "@" + sentBy + " ";
         return (
           <View key={job.id} onLayout={job.id === landing ? anchor : undefined}>
@@ -185,7 +190,7 @@ export function WorkSheet({
                   <Bubble
                     caption={<Text className="text-[13px] text-foreground-muted">{gt`Me`}</Text>}
                   >
-                    <ChatText text={message.body} />
+                    <ChatText text={index.messageText(message, m)} />
                   </Bubble>
                 </View>
               ) : null;
@@ -470,6 +475,7 @@ function FileDiff({
   warning: DeliveryPreview["warning"];
 }) {
   const gt = useGT();
+  const m = useMessages();
   const colors = useChatColors();
   const patch = structuredPatch(file.path, file.path, file.before ?? "", file.after ?? "", "", "", {
     context: 3,
@@ -489,7 +495,9 @@ function FileDiff({
             : gt`Not applied`}
       </Text>
       {file.reason && file.reason !== warning ? (
-        <Text className="text-sm text-danger-foreground">{file.reason}</Text>
+        <Text className="text-sm text-danger-foreground">
+          {collaborationNotice(file.reason, m)}
+        </Text>
       ) : null}
       <View className="mt-2 gap-1 rounded-[13px] p-3" style={{ backgroundColor: colors.soft }}>
         {patch?.hunks.length ? (
@@ -589,7 +597,9 @@ export function DeliverySheet({
         <>
           <Scope project={project} branch={result.branch} />
           {result.warning ? (
-            <Text className="mt-3 text-sm text-danger-foreground">{result.warning}</Text>
+            <Text className="mt-3 text-sm text-danger-foreground">
+              {collaborationNotice(result.warning, m)}
+            </Text>
           ) : null}
           {result.files.map((f) => (
             <FileDiff key={f.path} file={f} warning={result.warning} />
